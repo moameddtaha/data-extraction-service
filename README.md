@@ -1,358 +1,172 @@
-# Hubspot_Deals Data Extraction Service
+# HubSpot Deals ETL (`hubspot-deals-etl`)
 
-A robust Flask-RESTX API service for extracting Hubspot_Deals data using DLT (Data Load Tool) and PostgreSQL. Features comprehensive Swagger documentation, Docker support, and production-ready deployment.
+A Flask + DLT service that extracts **HubSpot CRM deals** through the CRM v3 API and loads them into **PostgreSQL**, one schema per tenant. It supports cursor pagination, rate limiting with retries, checkpoints with pause and resume, and Swagger docs.
 
-## Features
+Built for the *HubSpot DLT Integration Test*. The project skeleton was generated with the assessment's `dlt_generator.py` (config in [`hubspot-deals-config.json`](hubspot-deals-config.json)), then customised for deals.
 
-- **Hubspot_Deals API Integration**: Extracts data via Hubspot_Deals REST API
-- **DLT Integration**: Efficient data loading with PostgreSQL destination
-- **Flask-RESTX**: RESTful API with automatic Swagger documentation
-- **Async Processing**: Non-blocking scan operations with real-time status tracking
-- **Multi-Environment Docker**: Separate configurations for dev/staging/prod
-- **Comprehensive Monitoring**: Health checks, logging, and pipeline information
-- **Data Validation**: Robust input validation using Marshmallow schemas
-- **Production Ready**: Gunicorn WSGI server, proper error handling, CORS support
+> The earlier Django version of this repo is kept on the [`django-version`](../../tree/django-version) branch.
 
-## Project Structure
+## Quick start
 
-```
-hubspot-deals-extraction/
-├── README.md
-├── docker-compose.yml           # Multi-environment Docker orchestration
-├── Dockerfile.dev              # Development container
-├── Dockerfile.stage            # Staging container
-├── Dockerfile.prod             # Production container
-├── requirements.txt            # Python dependencies
-├── .env.example                # Environment variables template
-├── .gitignore
-├── .dockerignore
-│
-├── app.py                      # Flask application factory
-├── wsgi.py                     # WSGI entry point
-├── config.py                   # Configuration management
-├── loki_logger.py              # Loki logging integration
-├── utils.py                    # Utility functions
-│
-├── api/                        # API layer
-│   ├── __init__.py
-│   ├── routes.py               # Flask-RESTX API routes with Swagger
-│   └── schemas.py              # Marshmallow validation schemas
-│
-├── services/                   # Business logic
-│   ├── __init__.py
-│   ├── extraction_service.py   # Main extraction service with DLT
-│   └── api_service.py          # Hubspot_Deals API client
-│
-├── models/                     # Data models
-│   └── __init__.py
-│
-├── dev_scripts/                # Development utilities
-│   └── __init__.py
-│
-├── docs/                       # Documentation
-│   ├── api.md
-│   └── deployment.md
-│
-└── logs/                       # Application logs
-    └── .gitkeep
-```
+Requirements: Docker with Docker Compose v2. Python 3.9+ only if you want to run the test script.
 
-## Setup & Installation
-
-### Prerequisites
-
-- Docker & Docker Compose
-- Python 3.11+ (for local development)
-- Hubspot_Deals API Access Token/Credentials
-
-### Quick Start with Docker
-
-1. **Clone the repository**:
-   ```bash
-   git clone <repository-url>
-   cd hubspot-deals-extraction
-   ```
-
-2. **Set up environment variables**:
-   ```bash
-   cp .env.example .env
-   # Edit .env with your Hubspot_Deals API credentials
-   ```
-
-3. **Start services by environment**:
-
-   **Development Environment (with tools):**
-   ```bash
-   # Start development services with pgAdmin and Redis Commander
-   docker-compose --profile dev up -d
-   
-   # Start core development services only
-   docker-compose up -d
-   ```
-
-   **Staging Environment:**
-   ```bash
-   # Start staging services
-   docker-compose --profile stage up -d
-   ```
-
-   **Production Environment:**
-   ```bash
-   # Start production services
-   docker-compose --profile prod up -d
-   ```
-
-4. **Verify the setup**:
-   ```bash
-   # Check service health
-   curl http://localhost:5200/health
-   
-   # View Swagger documentation
-   open http://localhost:5200/docs/
-   
-   # Access development tools (dev profile only)
-   open http://localhost:8080/  # pgAdmin
-   open http://localhost:8081/  # Redis Commander
-   ```
-
-### Local Development Setup
-
-1. **Install Python dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. **Set up environment variables**:
-   ```bash
-   export FLASK_ENV=development
-   export FLASK_DEBUG=true
-   export DB_HOST=localhost
-   export DB_PASSWORD=password123
-   export HUBSPOT_DEALS_API_TOKEN="your-token-here"
-   ```
-
-3. **Start PostgreSQL** (using Docker):
-   ```bash
-   docker run -d --name hubspot_deals_postgres \
-     -e POSTGRES_DB=hubspot_deals_data_dev \
-     -e POSTGRES_USER=postgres \
-     -e POSTGRES_PASSWORD=password123 \
-     -p 5432:5432 postgres:15-alpine
-   ```
-
-4. **Run the application**:
-   ```bash
-   python app.py
-   ```
-
-## API Documentation
-
-### Swagger UI
-Access the interactive API documentation at: **http://localhost:5200/docs/**
-
-### Available Endpoints
-
-| Method | Endpoint | Description | Parameters |
-|--------|----------|-------------|------------|
-| `GET` | `/health` | Health check endpoint | None |
-| `GET` | `/stats` | Service statistics | None |
-| `GET` | `/docs/` | Swagger UI documentation | None |
-| `POST` | `/scan/start` | Start a new data extraction scan | Body: scanId, organizationId, type, auth, filters |
-| `GET` | `/scan/{scan_id}/status` | Get scan status | Path: scan_id |
-| `POST` | `/scan/{scan_id}/cancel` | Cancel a running scan | Path: scan_id |
-| `GET` | `/scan/list` | List all scans with pagination | Query: organizationId, limit, offset |
-| `GET` | `/scan/statistics` | Get scan statistics | Query: organizationId |
-| `DELETE` | `/scan/{scan_id}/remove` | Remove scan and data | Path: scan_id |
-| `GET` | `/results/{scan_id}/tables` | Get available tables | Path: scan_id |
-| `GET` | `/results/{scan_id}/result` | Get scan results | Path: scan_id; Query: tableName, limit, offset |
-| `GET` | `/pipeline/info` | Get DLT pipeline info | None |
-| `POST` | `/maintenance/cleanup` | Clean up old scans | Body: daysOld |
-| `POST` | `/maintenance/detect-crashed` | Detect crashed jobs | Query: timeoutMinutes |
-
-### Example API Usage
-
-#### Start a Scan
 ```bash
-curl -X POST http://localhost:5200/api/v1/scan/start \
+git clone https://github.com/moameddtaha/data-extraction-service.git
+cd data-extraction-service
+cp .env.example .env            # optional, the defaults work
+docker-compose up -d --build    # or: docker compose up -d --build
+
+curl http://localhost:5200/health
+# {"status": "healthy", "database": "connected", ...}
+```
+
+Swagger UI: **http://localhost:5200/docs/**
+
+Start a scan (the token comes from your HubSpot private app, see [docs/hubspot-setup-checklist.md](docs/hubspot-setup-checklist.md)):
+
+```bash
+curl -X POST http://localhost:5200/api/scan/start \
   -H "Content-Type: application/json" \
-  -d '{
-    "config": {
-      "scanId": "hubspot-deals-scan-001",
-      "organizationId": "org-12345",
-      "type": ["data"],
-      "auth": {
-        "accessToken": "your-hubspot-deals-token-here"
-      },
-      "filters": {
-        "properties": ["id", "name", "status"],
-        "includeArchived": false
-      }
-    }
-  }'
+  -d '{"config":{"scanId":"deals-001","organizationId":"tenant-001","type":["deals"],
+       "auth":{"accessToken":"YOUR_HUBSPOT_TOKEN"}}}'
+
+curl http://localhost:5200/api/scan/deals-001/status
+curl "http://localhost:5200/api/results/deals-001/result?tableName=hubspot_deals"
 ```
 
-#### Check Scan Status
+Check the data in Postgres:
+
 ```bash
-curl http://localhost:5200/api/v1/scan/hubspot-deals-scan-001/status
+docker-compose exec postgres_dev psql -U postgres -d hubspot_deals_data_dev \
+  -c "SELECT id, dealname, amount, dealstage, closedate FROM hubspot_deals_tenant_001.hubspot_deals ORDER BY amount;"
 ```
 
-#### List All Scans
+## Run the full test (produces `test-results/`)
+
 ```bash
-curl "http://localhost:5200/api/v1/scan/list?organizationId=org-12345&limit=10"
+export HUBSPOT_ACCESS_TOKEN=pat-...        # PowerShell: $env:HUBSPOT_ACCESS_TOKEN="pat-..."
+python scripts/run_extraction_test.py
 ```
+
+It builds and starts the stack, checks `/health` and `/docs/`, runs a scan, verifies the 5 deals via the API and directly in Postgres, runs a pause/resume checkpoint test, and saves everything to `test-results/` with a `SUMMARY.md`. The token is only passed in the scan request; it is never written to disk or logs.
+
+No HubSpot account yet? `python scripts/run_extraction_test.py --mock` runs the same test against a bundled mock of the deals endpoint ([`tests/mock_hubspot_server.py`](tests/mock_hubspot_server.py)) and writes to `test-results/mock-run/`.
+
+Unit tests (no network, no database):
+
+```bash
+docker-compose exec hubspot_deals_service_dev sh -c "pip install -q pytest && python -m pytest -q tests"
+```
+
+## How it works
+
+```
+POST /api/scan/start ──► job row (pending, token encrypted) ──► worker thread
+   worker: validate token (GET /crm/v3/objects/deals?limit=1)
+           DLT pipeline "hubspot_deals_extraction"
+             resource hubspot_deals:  check pause/cancel ─► GET deals page (after=cursor)
+                                      ─► type conversion + metadata ─► yield rows
+                                      ─► checkpoint every N pages
+           merge into hubspot_deals_<tenant>.hubspot_deals (primary key id), ensure indexes
+           job ─► completed (recordsExtracted)
+```
+
+| Part | File |
+|---|---|
+| HubSpot client: auth, `get_deals()`, pagination, 150 req / 10 s limiter, retries, typed errors, credential check | [`services/hubspot_api_service.py`](services/hubspot_api_service.py) |
+| DLT resource: primary key, cursor pagination, checkpoints, type conversion, metadata | [`services/data_source.py`](services/data_source.py) |
+| Orchestration: jobs, pipeline run, pause/resume, indexes | [`services/extraction_service.py`](services/extraction_service.py) |
+| REST API and Swagger | [`api/routes.py`](api/routes.py), [`api/schemas.py`](api/schemas.py), [`api/swagger_schemas.py`](api/swagger_schemas.py) |
+| Job and checkpoint tables | [`models/models.py`](models/models.py) |
+
+## Documentation
+
+- [docs/api-integration.md](docs/api-integration.md): HubSpot CRM v3 deals endpoint, auth, query parameters, sample JSON, rate limits, error handling, all deal properties.
+- [docs/database-schema.md](docs/database-schema.md): PostgreSQL deals table, HubSpot to Postgres type mapping, metadata columns, indexes, CREATE TABLE statements, multi-tenant isolation.
+- [docs/api-documentation.md](docs/api-documentation.md): every REST endpoint with request and response schemas, errors and examples.
+- [docs/hubspot-setup-checklist.md](docs/hubspot-setup-checklist.md): creating the HubSpot developer account, private app and the 5 test deals.
+
+## API summary
+
+| Method | Path | |
+|---|---|---|
+| GET | `/health` | Service + database health |
+| GET | `/docs/` | Swagger UI |
+| POST | `/api/scan/start` | Start a scan (202) |
+| GET | `/api/scan/{id}/status` | Status, progress, latest checkpoint |
+| POST | `/api/scan/{id}/pause` | Pause at the next page boundary |
+| POST | `/api/scan/{id}/resume` | Resume a paused or crashed scan from its checkpoint |
+| POST | `/api/scan/{id}/cancel` | Cancel |
+| DELETE | `/api/scan/{id}/remove` | Remove a finished scan |
+| GET | `/api/scan/list`, `/api/scan/statistics` | Listing and stats |
+| GET | `/api/results/{id}/tables`, `/api/results/{id}/result` | Extracted deals |
+| GET | `/api/health`, `/api/pipeline/info`, `/api/stats` | Diagnostics |
+| POST | `/api/maintenance/cleanup`, `/api/maintenance/detect-crashed` | Maintenance |
 
 ## Configuration
 
-### Environment Variables
+All settings have defaults in `docker-compose.yml`; [`.env.example`](.env.example) lists them. The important ones:
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `FLASK_ENV` | Flask environment | `development` |
-| `FLASK_DEBUG` | Enable debug mode | `false` |
-| `DB_HOST` | PostgreSQL host | `postgres_dev` |
-| `DB_PORT` | PostgreSQL port | `5432` |
-| `DB_NAME` | Database name | `hubspot_deals_data_dev` |
-| `DB_USER` | Database user | `postgres` |
-| `DB_PASSWORD` | Database password | `password123` |
-| `DB_SCHEMA` | Database schema | `hubspot_deals_dev` |
-| `HUBSPOT_DEALS_API_TOKEN` | Hubspot_Deals API token | `""` |
-| `HUBSPOT_DEALS_API_TIMEOUT` | API timeout seconds | `30` |
-| `HUBSPOT_DEALS_API_RATE_LIMIT` | API rate limit | `100` |
-| `DLT_PIPELINE_NAME` | DLT pipeline name | `hubspot_deals_pipeline_dev` |
-| `MAX_CONCURRENT_SCANS` | Max concurrent scans | `3` |
-| `LOG_LEVEL` | Logging level | `INFO` |
+| Variable | Default | |
+|---|---|---|
+| `HUBSPOT_API_BASE_URL` | `https://api.hubapi.com` | |
+| `HUBSPOT_API_TIMEOUT` | 30 | seconds |
+| `HUBSPOT_PAGE_SIZE` | 100 | deals per request |
+| `HUBSPOT_RATE_LIMIT_REQUESTS` / `_WINDOW_SECONDS` | 150 / 10 | client-side limiter |
+| `HUBSPOT_MAX_RETRIES` | 5 | for 429, 5xx, network errors |
+| `CHECKPOINT_INTERVAL_PAGES` | 10 | |
+| `DB_*`, `DESTINATION__POSTGRES__CREDENTIALS__*` | dev Postgres | |
+| `POSTGRES_DEV_PORT` | 5432 | host port, change if 5432 is in use |
+| `CONFIG_PASSWORD` | dev value | key for encrypting stored tokens |
 
-### Multi-Environment Configuration
+Ports: dev 5200, stage 5201 (`--profile stage`), prod 5202 (`--profile prod`).
 
-Each environment has its own configuration:
+## Security
 
-**Development:**
-- Database: `hubspot_deals_data_dev`
-- Port: `5200`
-- Debug mode enabled
-- Hot reloading
-- Development tools available
+- The HubSpot token is never stored in env files or version control. It is sent per scan, encrypted in the `jobs` table, shown as `[redacted]` in responses and never logged.
+- `.env` is git-ignored; only `.env.example` is committed.
+- `tableName` on the results endpoint is validated before it reaches SQL.
 
-**Staging:**
-- Database: `hubspot_deals_data_stage`
-- Port: `5201`
-- Production-like settings
-- Staging-specific logging
+## Changes made to the generated template
 
-**Production:**
-- Database: `hubspot_deals_data_prod`
-- Port: `5202`
-- Optimized performance
-- Production logging
-- Enhanced security
+The generator output needed these fixes. Each one would otherwise break the Docker start or the extraction:
 
-## Development
+| Problem in the generated code | Fix |
+|---|---|
+| `requirements.txt` pinned `cryptography==41.0.8`, which does not exist, so `docker-compose up --build` failed | `cryptography==44.0.3`; `dlt[postgres]` pinned to `1.33.0` |
+| `docker-compose.yml` project name `Hubspot_Deals DLT Extraction Service` is invalid for Compose v2 (spaces, capitals) | `name: hubspot-deals-etl`, removed obsolete `version:` |
+| `LOKI_ENABLED=true` by default with no Loki container | `false` by default |
+| Redis started by default but never used | moved to the `dev` profile |
+| Dockerfile installed `gcc`, `g++`, `libpq-dev`, `curl` with apt; not needed and fails behind some networks | removed; health check uses Python |
+| `POST /scan/start` ran `asyncio.create_task(...)` inside `asyncio.run(...)`, so the scan task was cancelled before it ran | job created synchronously, extraction runs to completion on a worker thread |
+| A paused scan was marked `completed` after its partial load; `complete_job` was called twice | paused/cancelled scans keep their status; one completion call |
+| No resume endpoint | `POST /api/scan/{id}/resume` |
+| Health only at `/api/health`, Swagger at `/docs` without trailing slash | `/health` added, Swagger at `/docs/` |
+| Data source logged the whole `auth_config` (the token) | removed; tokens redacted in all responses |
+| Data source fetched 1 record per page with a placeholder endpoint | real `/crm/v3/objects/deals`, 100 per page |
+| `write_disposition="replace"`, so a resumed scan would wipe rows loaded before the pause | `merge` on `id` |
+| Dataset prefix `hubspot_users`, results default table `users`, scan type `user` | `hubspot_deals`, `hubspot_deals`, `deals` |
+| `check_database_health()` returns a dict, so `if not check_database_health()` never fired | checks `healthy` |
+| `tableName` went straight into SQL | validated |
 
-### Running Tests
-```bash
-# Run all tests
-pytest
+## Project structure
 
-# Run with coverage
-pytest --cov=. --cov-report=html
-
-# Run specific test file
-pytest tests/test_api.py -v
 ```
-
-### Database Access
-```bash
-# Development database
-docker-compose exec postgres_dev psql -U postgres -d hubspot_deals_data_dev
-
-# View extracted data
-SELECT * FROM hubspot_deals_dev.main_data LIMIT 10;
+├── app.py                         Flask app, /health, root index
+├── config.py                      Settings (HubSpot, DB, DLT, logging)
+├── docker-compose.yml             postgres_dev + hubspot_deals_service_dev (stage/prod via profiles)
+├── Dockerfile.dev / .stage / .prod
+├── hubspot-deals-config.json      dlt_generator.py config used to create this project
+├── api/                           routes, validation, Swagger models
+├── services/
+│   ├── hubspot_api_service.py     HubSpot CRM v3 deals client
+│   ├── data_source.py             DLT resource for deals
+│   ├── extraction_service.py      pipeline orchestration
+│   ├── job_service.py             job + checkpoint persistence
+│   └── database_service.py        reading results
+├── models/                        SQLAlchemy models (jobs, job_checkpoints)
+├── docs/                          api-integration, database-schema, api-documentation, setup checklist
+├── scripts/run_extraction_test.py end-to-end test that writes test-results/
+├── tests/                         unit tests + mock HubSpot server
+└── test-results/                  outputs of the test runs
 ```
-
-### Development Tools (Dev Profile)
-- **pgAdmin**: http://localhost:8080 (admin@hubspot-deals.dev / admin123)
-- **Redis Commander**: http://localhost:8081 (admin / admin123)
-
-## Deployment
-
-### Production Deployment
-```bash
-# Build and start production services
-docker-compose --profile prod build
-docker-compose --profile prod up -d
-
-# Check production service
-curl http://localhost:5202/health
-```
-
-### Scaling
-```bash
-# Scale production service
-docker-compose --profile prod up -d --scale hubspot_deals_service_prod=3
-```
-
-### Monitoring
-```bash
-# View logs
-docker-compose logs -f hubspot_deals_service_dev
-
-# Monitor resource usage
-docker stats
-```
-
-## Troubleshooting
-
-### Common Issues
-
-**Service won't start:**
-```bash
-# Check logs
-docker-compose logs hubspot_deals_service_dev
-
-# Restart service
-docker-compose restart hubspot_deals_service_dev
-```
-
-**Database connection issues:**
-```bash
-# Check database status
-docker-compose exec postgres_dev pg_isready -U postgres
-
-# Reset database
-docker-compose down -v
-docker-compose up -d
-```
-
-**Hubspot_Deals API issues:**
-- Verify API token in `.env` file
-- Check Hubspot_Deals API rate limits
-- Validate API endpoint URLs
-
-### Port Conflicts
-If you encounter port conflicts, update the ports in your configuration and rebuild:
-
-```bash
-# Check port usage
-netstat -tulpn | grep :5200
-
-# Update configuration and restart
-docker-compose down
-docker-compose up -d
-```
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests for new functionality
-5. Run the test suite
-6. Submit a pull request
-
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
----
-
-Generated by DLT Generator - Customized for Hubspot_Deals data extraction

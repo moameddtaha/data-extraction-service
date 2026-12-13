@@ -1,652 +1,221 @@
-# 📋 [Service Name] - Integration with [Platform] API
+# HubSpot Deals ETL: Integration with the HubSpot CRM v3 API
 
-This document explains the [Platform] REST API endpoints required by the [Service Name] to extract [object type] data from [Platform] instances.
+This document describes how `hubspot_deals` talks to HubSpot: which endpoint it calls, how it authenticates, how it pages through results, how it handles rate limits and errors, and which deal properties it extracts.
 
----
+Code: [`services/hubspot_api_service.py`](../services/hubspot_api_service.py) (HTTP client) and [`services/data_source.py`](../services/data_source.py) (DLT resource).
 
-## 📋 Overview
+## Overview
 
-The [Service Name] integrates with [Platform] REST API endpoints to extract [object type] information. Below are the required and optional endpoints:
+| Item | Value |
+|---|---|
+| API | HubSpot CRM API v3, Objects: Deals |
+| Base URL | `https://api.hubapi.com` (setting `HUBSPOT_API_BASE_URL`) |
+| Endpoint used | `GET /crm/v3/objects/deals` |
+| Auth | Private app access token, `Authorization: Bearer <token>` |
+| Required scope | `crm.objects.deals.read` |
+| Pagination | Cursor based (`after`), up to 100 deals per request |
+| Client rate limit | 150 requests per 10 seconds (sliding window) |
 
-### ✅ **Required Endpoint (Essential)**
-| **API Endpoint**                    | **Purpose**                          | **Version** | **Required Permissions** | **Usage**    |
-|-------------------------------------|--------------------------------------|-------------|--------------------------|--------------|
-| `/[api_path]/[primary_endpoint]`    | Search and list [objects]           | [API_VERSION] | [Permission_Name]      | **Required** |
+### Required endpoint
 
-### 🔧 **Optional Endpoints (Advanced Features)**
-| **API Endpoint**                    | **Purpose**                          | **Version** | **Required Permissions** | **Usage**    |
-|-------------------------------------|--------------------------------------|-------------|--------------------------|--------------|
-| `/[api_path]/[endpoint_1]`         | Get detailed [object] information   | [API_VERSION] | [Permission_Name]      | Optional     |
-| `/[api_path]/[endpoint_2]`         | Get [object] [related_data]         | [API_VERSION] | [Permission_Name]      | Optional     |
-| `/[api_path]/[endpoint_3]`         | Get [object] [configuration]        | [API_VERSION] | [Permission_Name]      | Optional     |
-| `/[api_path]/[endpoint_4]`         | Get [object] [additional_data]      | [API_VERSION] | [Permission_Name]      | Optional     |
+`GET /crm/v3/objects/deals` returns every deal with the properties asked for. That single endpoint is enough to extract all deal data, so the service uses only that endpoint.
 
-### 🎯 **Recommendation**
-**Start with only the required endpoint.** The `/[primary_endpoint]` endpoint provides all essential [object] data needed for basic [object type] analytics and extraction.
+### Optional endpoints (not used, possible extensions)
 
----
+| Endpoint | Use |
+|---|---|
+| `GET /crm/v3/objects/deals/{dealId}` | Re-read a single deal |
+| `POST /crm/v3/objects/deals/search` | Server-side filtering (for example by `hs_lastmodifieddate` for incremental loads) |
+| `GET /crm/v3/properties/deals` | Discover every deal property, including custom ones |
+| `GET /crm/v3/pipelines/deals` | Map stage IDs (`closedwon`) to labels ("Closed Won") |
+| `GET /crm/v4/objects/deals/{dealId}/associations/{toObjectType}` | Linked contacts and companies |
 
-## 🔐 Authentication Requirements
+## Authentication
 
-### **[Authentication Method] Authentication**
+HubSpot private apps use a static access token (it starts with `pat-`). The token is sent as a Bearer header on every request:
+
 ```http
-[AUTH_HEADER]: [AUTH_FORMAT]
-Content-Type: application/json
+GET /crm/v3/objects/deals?limit=100 HTTP/1.1
+Host: api.hubapi.com
+Authorization: Bearer pat-na1-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+Accept: application/json
 ```
 
-### **Required Permissions**
-- **[Permission_1]**: [Description]
-- **[Permission_2]**: [Description]
+How the service treats the token:
 
----
+- It is **not** read from environment variables or files. Each scan request carries it in `config.auth.accessToken`, so different tenants can use different HubSpot accounts.
+- It is encrypted (Fernet, key derived from `CONFIG_PASSWORD`) before it is stored with the job, and is shown as `[redacted]` in every API response.
+- It is never written to logs.
+- Before a scan starts, the service checks it with one cheap request (`limit=1`). A 401 fails the scan with "Invalid or expired access token". A 403 fails it with "Token is missing the crm.objects.deals.read scope".
 
-## 🌐 [Platform] API Endpoints
+### Creating the token
 
-### 🎯 **PRIMARY ENDPOINT (Required for Basic [Object] Extraction)**
+1. In a HubSpot developer test account, go to **Settings → Integrations → Private Apps**.
+2. Click **Create a private app**, and name it `DLT Deals Extractor`.
+3. On **Scopes**, tick `crm.objects.deals.read`.
+4. Create the app and copy the access token.
 
-### 1. **Search [Objects]** - `/[api_path]/[primary_endpoint]` ✅ **REQUIRED**
+## The deals endpoint
 
-**Purpose**: Get paginated list of all [objects] - **THIS IS ALL YOU NEED FOR BASIC [OBJECT] EXTRACTION**
+### Request
 
-**Method**: `GET`
+`GET https://api.hubapi.com/crm/v3/objects/deals`
 
-**URL**: `https://{baseUrl}/[api_path]/[primary_endpoint]`
+| Query parameter | Type | Default | Description |
+|---|---|---|---|
+| `limit` | integer | 10 | Deals per page, maximum 100. The service sends `HUBSPOT_PAGE_SIZE` (default 100) or the scan's `filters.pageSize`. |
+| `after` | string | (none) | Cursor from the previous page's `paging.next.after`. Leave it out for the first page. |
+| `properties` | comma separated list | a few defaults | Deal properties to return. The service always asks for the list below, plus any `filters.properties` from the scan request. |
+| `archived` | boolean | false | Return archived deals instead of active ones. Set from `filters.includeArchived`. |
+| `propertiesWithHistory` | list | (none) | Not used. |
+| `associations` | list | (none) | Not used. |
 
-**Query Parameters**:
+Example:
+
+```bash
+curl -s "https://api.hubapi.com/crm/v3/objects/deals?limit=2&properties=dealname,amount,dealstage,closedate" \
+  -H "Authorization: Bearer $HUBSPOT_ACCESS_TOKEN"
 ```
-?[param1]=[value]&[param2]=[value]&[param3]=[value]
-```
 
-**Request Example**:
-```http
-GET https://[your_instance].[platform_domain]/[api_path]/[primary_endpoint]?[param1]=[value]&[param2]=[value]
-[AUTH_HEADER]: [AUTH_VALUE]
-Content-Type: application/json
-```
+### Response
 
-**Response Structure** (Contains ALL essential [object] data):
 ```json
 {
-  "[pagination_start]": 0,
-  "[pagination_size]": 50,
-  "[pagination_total]": 75,
-  "[pagination_last]": false,
-  "[data_array]": [
+  "results": [
     {
-      "[field_id]": "[sample_id]",
-      "[field_url]": "https://[your_instance].[platform_domain]/[api_path]/[primary_endpoint]/[sample_id]",
-      "[field_name]": "[Sample Object Name]",
-      "[field_type]": "[object_type]",
-      "[nested_object]": {
-        "[nested_field_1]": "[value_1]",
-        "[nested_field_2]": "[value_2]",
-        "[nested_field_3]": "[value_3]",
-        "[nested_field_4]": "[value_4]",
-        "[nested_field_5]": "[value_5]"
-      }
-    },
-    {
-      "[field_id]": "[sample_id_2]",
-      "[field_url]": "https://[your_instance].[platform_domain]/[api_path]/[primary_endpoint]/[sample_id_2]", 
-      "[field_name]": "[Another Sample Object]",
-      "[field_type]": "[object_type_2]",
-      "[nested_object]": {
-        "[nested_field_1]": "[value_1]",
-        "[nested_field_2]": "[value_2]",
-        "[nested_field_3]": "[value_3]",
-        "[nested_field_4]": "[value_4]",
-        "[nested_field_5]": "[value_5]"
-      }
-    }
-  ]
-}
-```
-
-**✅ This endpoint provides ALL the default [object] fields:**
-- [Field 1], [Field 2], [Field 3]
-- [Field 4] URL
-- [Nested Object] with [Sub-field 1], [Sub-field 2], [Sub-field 3]
-- [Additional Field] and [Display Information]
-- [Reference Field] for [related data]
-
-**Rate Limit**: [X] requests per [time period]
-
----
-
-## 🔧 **OPTIONAL ENDPOINTS (Advanced Features Only)**
-
-> **⚠️ Note**: These endpoints are NOT required for basic [object] extraction. Only implement if you need advanced [object] analytics like [feature 1], [feature 2], or [feature 3].
-
-### 2. **Get [Object] Details** - `/[api_path]/[endpoint_1]/{objectId}` 🔧 **OPTIONAL**
-
-**Purpose**: Get detailed information for a specific [object]
-
-**When to use**: Only if you need additional [object] metadata not available in search
-
-**Method**: `GET`
-
-**URL**: `https://{baseUrl}/[api_path]/[endpoint_1]/{objectId}`
-
-**Request Example**:
-```http
-GET https://[your_instance].[platform_domain]/[api_path]/[endpoint_1]/[sample_id]
-[AUTH_HEADER]: [AUTH_VALUE]
-Content-Type: application/json
-```
-
-**Response Structure**:
-```json
-{
-  "[field_id]": "[sample_id]",
-  "[field_url]": "https://[your_instance].[platform_domain]/[api_path]/[endpoint_1]/[sample_id]",
-  "[field_name]": "[Sample Object Name]",
-  "[field_type]": "[object_type]",
-  "[additional_field_1]": {
-    "[sub_field_1]": [
-      {
-        "[property_1]": "[value_1]",
-        "[property_2]": "[value_2]",
-        "[property_3]": true
-      }
-    ],
-    "[sub_field_2]": [
-      {
-        "[property_4]": "[value_4]",
-        "[property_5]": "[value_5]"
-      }
-    ]
-  },
-  "[nested_object]": {
-    "[nested_field_1]": "[value_1]",
-    "[nested_field_2]": "[value_2]",
-    "[nested_field_3]": "[value_3]",
-    "[nested_field_4]": "[value_4]",
-    "[nested_field_5]": "[value_5]"
-  },
-  "[boolean_field_1]": true,
-  "[boolean_field_2]": false,
-  "[boolean_field_3]": false
-}
-```
-
----
-
-### 3. **Get [Object] [Related Data]** - `/[api_path]/[endpoint_2]/{objectId}/[related_endpoint]` 🔧 **OPTIONAL**
-
-**Purpose**: Get [related data] associated with a [object]
-
-**When to use**: Only if you need [related data] analysis and [specific metrics]
-
-**Method**: `GET`
-
-**URL**: `https://{baseUrl}/[api_path]/[endpoint_2]/{objectId}/[related_endpoint]`
-
-**Query Parameters**:
-```
-?[param1]=[value]&[param2]=[value]&[filter_param]=[filter_value]
-```
-
-**Request Example**:
-```http
-GET https://[your_instance].[platform_domain]/[api_path]/[endpoint_2]/[sample_id]/[related_endpoint]?[param2]=[value]
-[AUTH_HEADER]: [AUTH_VALUE]
-Content-Type: application/json
-```
-
-**Response Structure**:
-```json
-{
-  "[pagination_start]": 0,
-  "[pagination_size]": 50,
-  "[pagination_total]": 25,
-  "[pagination_last]": false,
-  "[data_array]": [
-    {
-      "[related_id]": 1,
-      "[related_url]": "https://[your_instance].[platform_domain]/[api_path]/[related_endpoint]/1",
-      "[related_status]": "[status_1]",
-      "[related_name]": "[Related Item 1]",
-      "[date_start]": "[date_format]",
-      "[date_end]": "[date_format]",
-      "[date_complete]": "[date_format]",
-      "[date_created]": "[date_format]",
-      "[origin_field]": "[sample_id]",
-      "[description_field]": "[Description text]"
-    },
-    {
-      "[related_id]": 2,
-      "[related_url]": "https://[your_instance].[platform_domain]/[api_path]/[related_endpoint]/2",
-      "[related_status]": "[status_2]", 
-      "[related_name]": "[Related Item 2]",
-      "[date_start]": "[date_format]",
-      "[date_end]": "[date_format]",
-      "[date_created]": "[date_format]",
-      "[origin_field]": "[sample_id]",
-      "[description_field]": "[Description text]"
-    }
-  ]
-}
-```
-
----
-
-### 4. **Get [Object] Configuration** - `/[api_path]/[endpoint_3]/{objectId}/[config_endpoint]` 🔧 **OPTIONAL**
-
-**Purpose**: Get [object] configuration details ([config_type_1], [config_type_2], [config_type_3])
-
-**When to use**: Only if you need [workflow type] and [object] setup analysis
-
-**Method**: `GET`
-
-**URL**: `https://{baseUrl}/[api_path]/[endpoint_3]/{objectId}/[config_endpoint]`
-
-**Request Example**:
-```http
-GET https://[your_instance].[platform_domain]/[api_path]/[endpoint_3]/[sample_id]/[config_endpoint]
-[AUTH_HEADER]: [AUTH_VALUE]
-Content-Type: application/json
-```
-
-**Response Structure**:
-```json
-{
-  "[field_id]": "[sample_id]",
-  "[field_name]": "[Sample Object Name]",
-  "[field_type]": "[object_type]",
-  "[field_url]": "https://[your_instance].[platform_domain]/[api_path]/[endpoint_3]/[sample_id]/[config_endpoint]",
-  "[location_field]": {
-    "[location_type]": "[location_value]",
-    "[location_identifier]": "[identifier]"
-  },
-  "[filter_field]": {
-    "[filter_id]": "[filter_value]",
-    "[filter_url]": "https://[your_instance].[platform_domain]/[api_path]/[filter_endpoint]/[filter_value]"
-  },
-  "[config_object]": {
-    "[config_array]": [
-      {
-        "[config_name]": "[Config Item 1]",
-        "[config_values]": [
-          {
-            "[config_id]": "[id_1]",
-            "[config_url]": "https://[your_instance].[platform_domain]/[api_path]/[status_endpoint]/[id_1]"
-          }
-        ]
+      "id": "18341234567",
+      "properties": {
+        "amount": "5000",
+        "closedate": "2026-01-15T00:00:00Z",
+        "createdate": "2025-12-13T10:00:00.000Z",
+        "dealname": "Qualified - Acme Corp",
+        "dealstage": "qualifiedtobuy",
+        "description": "Acme wants a starter plan",
+        "hs_lastmodifieddate": "2025-12-13T11:00:00.000Z",
+        "hs_object_id": "18341234567",
+        "pipeline": "default"
       },
-      {
-        "[config_name]": "[Config Item 2]",
-        "[config_values]": [
-          {
-            "[config_id]": "[id_2]",
-            "[config_url]": "https://[your_instance].[platform_domain]/[api_path]/[status_endpoint]/[id_2]"
-          }
-        ]
-      },
-      {
-        "[config_name]": "[Config Item 3]",
-        "[config_values]": [
-          {
-            "[config_id]": "[id_3]",
-            "[config_url]": "https://[your_instance].[platform_domain]/[api_path]/[status_endpoint]/[id_3]"
-          }
-        ]
-      }
-    ],
-    "[constraint_type]": "[constraint_value]"
-  },
-  "[estimation_field]": {
-    "[estimation_type]": "[estimation_value]",
-    "[estimation_details]": {
-      "[detail_id]": "[detail_value]",
-      "[detail_name]": "[Detail Display Name]"
+      "createdAt": "2025-12-13T10:00:00.000Z",
+      "updatedAt": "2025-12-13T11:00:00.000Z",
+      "archived": false
+    }
+  ],
+  "paging": {
+    "next": {
+      "after": "18341234568",
+      "link": "https://api.hubapi.com/crm/v3/objects/deals?after=18341234568"
     }
   }
 }
 ```
 
----
+Every property value comes back as a **string** (amounts, dates and booleans included). The service converts them; see "Data transformation" below. When `paging` is missing, the last page has been reached.
 
-### 5. **Get [Object] [Additional Data]** - `/[api_path]/[endpoint_4]/{objectId}/[additional_endpoint]` 🔧 **OPTIONAL**
+## Deal properties extracted
 
-**Purpose**: Get [additional data] for a [object]
+The service requests these properties on every call (`DEFAULT_DEAL_PROPERTIES`):
 
-**When to use**: Only if you need [additional data] analysis and [specific functionality]
+| HubSpot property | Description | Stored as |
+|---|---|---|
+| `dealname` | Deal name | text |
+| `amount` | Deal value | numeric(18,2) |
+| `dealstage` | Stage ID, for example `qualifiedtobuy`, `presentationscheduled`, `closedwon`, `closedlost` | text |
+| `pipeline` | Pipeline ID (`default` for the sales pipeline) | text |
+| `closedate` | Expected or actual close date | timestamptz |
+| `createdate` | When the deal was created | timestamptz |
+| `hs_lastmodifieddate` | Last modification | timestamptz |
+| `dealtype` | `newbusiness` or `existingbusiness` | text |
+| `description` | Free text description | text |
+| `hubspot_owner_id` | Owner user ID | text |
+| `hs_object_id` | Same as the record ID | kept in `properties` |
+| `hs_priority` | `low`, `medium`, `high` | text |
+| `hs_deal_stage_probability` | Win probability of the stage (0 to 1) | numeric(5,4) |
+| `hs_forecast_amount` | Amount × probability | numeric(18,2) |
+| `hs_is_closed` | Deal is in a closed stage | boolean |
+| `hs_is_closed_won` | Deal is closed won | boolean |
+| `amount_in_home_currency` | Amount converted to the portal currency | numeric(18,2) |
+| `deal_currency_code` | Currency, for example `USD` | text |
+| `days_to_close` | Days between create and close date | bigint |
+| `num_associated_contacts` | Number of linked contacts | bigint |
 
-**Method**: `GET`
+Record-level fields: `id` (deal ID, primary key), `createdAt`, `updatedAt`, `archived`, `archivedAt`.
 
-**URL**: `https://{baseUrl}/[api_path]/[endpoint_4]/{objectId}/[additional_endpoint]`
+Every property that HubSpot returns, including custom properties asked for through `filters.properties`, is also kept in its raw form in the `properties` JSONB column. Nothing is lost when a property has no column of its own.
 
-**Query Parameters**:
-```
-?[param1]=[value]&[param2]=[value]&[query_param]=[query_value]&[validation_param]=[validation_value]&[fields_param]=[field1],[field2],[field3],[field4]
-```
+Default deal stages in the sales pipeline: `appointmentscheduled`, `qualifiedtobuy`, `presentationscheduled`, `decisionmakerboughtin`, `contractsent`, `closedwon`, `closedlost`.
 
-**Request Example**:
-```http
-GET https://[your_instance].[platform_domain]/[api_path]/[endpoint_4]/[sample_id]/[additional_endpoint]?[param2]=[value]
-[AUTH_HEADER]: [AUTH_VALUE]
-Content-Type: application/json
-```
+## Pagination
 
-**Response Structure**:
+HubSpot uses cursor pagination. The extraction loop:
+
+1. Calls the endpoint with no `after`.
+2. Yields every deal on the page to DLT.
+3. Reads `paging.next.after`. If it is there, the loop calls again with `after=<cursor>`. If not, extraction is finished.
+
+The current cursor is the resume point. It is saved in a checkpoint every `CHECKPOINT_INTERVAL_PAGES` pages (default 10, or the scan's `filters.checkpointInterval`), on pause, on cancel and on error. A resumed scan starts from the saved cursor instead of page 1.
+
+## Rate limits
+
+HubSpot's limits for private apps depend on the subscription. The standard burst limit is **100 to 190 requests per 10 seconds** per app, with a daily cap of 250,000 to 1,000,000. Responses include `X-HubSpot-RateLimit-*` headers.
+
+How the service stays within them:
+
+| Measure | Detail |
+|---|---|
+| Client-side limiter | Sliding window, at most `HUBSPOT_RATE_LIMIT_REQUESTS` (150) per `HUBSPOT_RATE_LIMIT_WINDOW_SECONDS` (10). Waits are logged. |
+| Large pages | 100 deals per request, so 10,000 deals take 100 requests. |
+| 429 handling | Waits for `Retry-After` seconds if the header is sent, otherwise exponential backoff (1 s, 2 s, 4 s ...), up to `HUBSPOT_MAX_RETRIES` (5) retries. |
+
+## Error handling
+
+| HTTP status | Meaning | Service behaviour |
+|---|---|---|
+| 200 | OK | Process the page |
+| 400 | Bad request, for example an unknown property | `HubSpotBadRequestError`, scan fails, no retry |
+| 401 | Token missing, wrong or revoked | `HubSpotAuthError`, scan fails during credential validation, no retry |
+| 403 | Token lacks `crm.objects.deals.read` | `HubSpotPermissionError`, scan fails, no retry |
+| 404 | Endpoint or object not found | `HubSpotNotFoundError`, no retry |
+| 429 | Rate limit | Retry after `Retry-After` or backoff, then `HubSpotRateLimitError` |
+| 5xx | HubSpot problem | Retry with backoff, then `HubSpotServerError` |
+| Network error or timeout | Connection reset, DNS, timeout (`HUBSPOT_API_TIMEOUT`, 30 s) | Retry with backoff, then `HubSpotAPIError` |
+
+HubSpot error bodies look like this; the service keeps `message` and `correlationId` on the exception:
+
 ```json
 {
-  "[pagination_start]": 0,
-  "[pagination_size]": 50,
-  "[pagination_total]": 120,
-  "[data_key]": [
-    {
-      "[item_id]": "[item_id_value]",
-      "[item_key]": "[ITEM-123]",
-      "[item_url]": "https://[your_instance].[platform_domain]/[api_path]/[item_endpoint]/[item_id_value]",
-      "[item_fields]": {
-        "[summary_field]": "[Item summary text]",
-        "[status_field]": {
-          "[status_id]": "[status_id_value]",
-          "[status_name]": "[Status Name]",
-          "[status_category]": {
-            "[category_id]": 2,
-            "[category_key]": "[category_key]",
-            "[category_color]": "[color-name]"
-          }
-        },
-        "[assignee_field]": {
-          "[assignee_id]": "[assignee_account_id]",
-          "[assignee_name]": "[Assignee Name]"
-        },
-        "[priority_field]": {
-          "[priority_id]": "[priority_id_value]",
-          "[priority_name]": "[Priority Level]"
-        }
-      }
-    }
-  ]
+  "status": "error",
+  "message": "Authentication credentials not found.",
+  "correlationId": "7f2c1c2a-1b61-4c0b-a3a2-0e7b1f5a8d10",
+  "category": "INVALID_AUTHENTICATION"
 }
 ```
 
----
+When a page fails after all retries, the service saves a `main_data_error` checkpoint with the cursor of the failed page, marks the job `failed`, and stores the error in `errorMessage`.
 
-## 📊 Data Extraction Flow
+## Data transformation
 
-### 🎯 **SIMPLE FLOW (Recommended - Using Only Required Endpoint)**
+`transform_deal()` turns each HubSpot record into one typed row:
 
-### **Single Endpoint Approach - `/[primary_endpoint]` Only**
-```python
-def extract_all_objects_simple():
-    """Extract all [objects] using only the /[primary_endpoint] endpoint"""
-    start_at = 0
-    batch_size = 50
-    all_objects = []
-    
-    while True:
-        response = requests.get(
-            f"{base_url}/[api_path]/[primary_endpoint]",
-            params={
-                "[pagination_param]": start_at,
-                "[size_param]": batch_size
-            },
-            headers=auth_headers
-        )
-        
-        data = response.json()
-        objects = data.get("[data_array]", [])
-        
-        if not objects:  # No more objects
-            break
-            
-        all_objects.extend(objects)
-        
-        # Check if this is the last page
-        if data.get("[pagination_last]", True):
-            break
-            
-        start_at += batch_size
-    
-    return all_objects
+| Input | Conversion |
+|---|---|
+| ISO dates (`2026-01-15T00:00:00.000Z`) or epoch milliseconds | timezone-aware `datetime` (UTC) |
+| Amounts (`"5000"`, `"1,250.50"`) | `Decimal` |
+| `"true"` / `"false"` | `bool` |
+| Integers as strings | `int` |
+| Empty strings | `NULL` |
 
-# This gives you ALL essential [object] data:
-# - [field_id], [field_name], [field_type]
-# - [nested_object] with [nested_field_1], [nested_field_2], [nested_field_3]
-# - [field_url] for reference
+Each row also gets extraction metadata: `_extracted_at`, `_scan_id`, `_tenant_id` (the request's `organizationId`), `_page_number` and `_source_service`. See [database-schema.md](database-schema.md).
+
+## Data extraction flow
+
 ```
-
----
-
-### 🔧 **ADVANCED FLOW (Optional - Multiple Endpoints)**
-
-> **⚠️ Only use this if you need [related_data], [configuration], or [additional_data] data**
-
-### **Step 1: Batch [Object] Retrieval**
-```python
-# Get [objects] in batches of 50
-for start_at in range(0, total_objects, 50):
-    response = requests.get(
-        f"{base_url}/[api_path]/[primary_endpoint]",
-        params={
-            "[pagination_param]": start_at,
-            "[size_param]": 50
-        },
-        headers=auth_headers
-    )
-    objects_data = response.json()
-    objects = objects_data.get("[data_array]", [])
+POST /api/scan/start
+  -> job row created (status pending), token encrypted
+  -> worker thread: validate token (GET deals?limit=1)
+  -> status running
+  -> DLT pipeline "hubspot_deals_extraction", dataset hubspot_deals_<tenant>
+       loop: check cancel/pause -> GET deals page -> transform -> yield rows
+             checkpoint every N pages
+  -> DLT normalises and merges rows into <dataset>.hubspot_deals (primary key id)
+  -> indexes ensured, job marked completed with recordsExtracted
 ```
-
-### **Step 2: Enhanced [Object] Details (Optional)**
-```python
-# Get detailed information for each [object]
-for obj in objects:
-    response = requests.get(
-        f"{base_url}/[api_path]/[endpoint_1]/{obj['[field_id]']}",
-        headers=auth_headers
-    )
-    detailed_object = response.json()
-```
-
-### **Step 3: [Object] [Related Data] (Optional)**
-```python
-# Get [related data] for each [specific type] [object]
-for obj in objects:
-    if obj['[field_type]'] == '[specific_type]':
-        response = requests.get(
-            f"{base_url}/[api_path]/[endpoint_2]/{obj['[field_id]']}/[related_endpoint]",
-            params={"[param2]": 50},
-            headers=auth_headers
-        )
-        object_related_data = response.json()
-```
-
-### **Step 4: [Object] Configuration (Optional)**
-```python
-# Get configuration for each [object]
-for obj in objects:
-    response = requests.get(
-        f"{base_url}/[api_path]/[endpoint_3]/{obj['[field_id]']}/[config_endpoint]",
-        headers=auth_headers
-    )
-    object_config = response.json()
-```
-
----
-
-## ⚡ Performance Considerations
-
-### **Rate Limiting**
-- **Default Limit**: [X] requests per [time period] per API token
-- **Burst Limit**: [Y] requests per [time period] (short duration)
-- **Best Practice**: Implement exponential backoff on [rate limit response code] responses
-
-### **Batch Processing**
-- **Recommended Batch Size**: [X] [objects] per request
-- **Concurrent Requests**: Max [N] parallel requests ([objects] are complex objects)
-- **Request Interval**: [X]ms between requests to stay under rate limits
-
-### **Error Handling**
-```http
-# Rate limit exceeded
-HTTP/[rate_limit_code] [Rate Limit Message]
-Retry-After: [retry_seconds]
-
-# Authentication failed  
-HTTP/401 Unauthorized
-
-# Insufficient permissions
-HTTP/403 Forbidden
-
-# [Object] not found
-HTTP/404 Not Found
-```
-
----
-
-## 🔒 Security Requirements
-
-### **API Token Permissions**
-
-#### ✅ **Required (Minimum Permissions)**
-```
-Required Scopes:
-- [scope_1] (for basic [object] information)
-```
-
-#### 🔧 **Optional (Advanced Features)**
-```
-Additional Scopes (only if using optional endpoints):
-- [scope_2] (for [related data] information)
-- [scope_3] (for [object] configuration)
-```
-
-### **User Permissions**
-
-#### ✅ **Required (Minimum)**
-The API token user must have:
-- **[Permission_1]** global permission
-- **[Permission_2]** permission
-
-#### 🔧 **Optional (Advanced Features)**
-Additional permissions (only if using optional endpoints):
-- **[Permission_3]** permission (for [object] configuration details)
-- **[Permission_4]** (for [additional data] access)
-
----
-
-## 📈 Monitoring & Debugging
-
-### **Request Headers for Debugging**
-```http
-[AUTH_HEADER]: [AUTH_VALUE]
-Content-Type: application/json
-User-Agent: [ServiceName]/1.0
-X-Request-ID: [object]-scan-001-batch-1
-```
-
-### **Response Validation**
-```python
-def validate_object_response(object_data):
-    required_fields = ["[field_id]", "[field_name]", "[field_type]", "[nested_object]"]
-    for field in required_fields:
-        if field not in object_data:
-            raise ValueError(f"Missing required field: {field}")
-    
-    # Validate [object] type
-    if object_data["[field_type]"] not in ["[type_1]", "[type_2]"]:
-        raise ValueError(f"Invalid [object] type: {object_data['[field_type]']}")
-```
-
-### **API Usage Metrics**
-- Track requests per [time period]
-- Monitor response times
-- Log rate limit headers
-- Track authentication failures
-
----
-
-## 🧪 Testing API Integration
-
-### **Test Authentication**
-```bash
-curl -X GET \
-  "https://[your_instance].[platform_domain]/[api_path]/[auth_test_endpoint]" \
-  -H "[AUTH_HEADER]: [AUTH_VALUE]" \
-  -H "Content-Type: application/json"
-```
-
-### **Test [Object] Search**
-```bash
-curl -X GET \
-  "https://[your_instance].[platform_domain]/[api_path]/[primary_endpoint]?[size_param]=5" \
-  -H "[AUTH_HEADER]: [AUTH_VALUE]" \
-  -H "Content-Type: application/json"
-```
-
-### **Test [Object] Details**
-```bash
-curl -X GET \
-  "https://[your_instance].[platform_domain]/[api_path]/[endpoint_1]/{objectId}" \
-  -H "[AUTH_HEADER]: [AUTH_VALUE]" \
-  -H "Content-Type: application/json"
-```
-
----
-
-## 🚨 Common Issues & Solutions
-
-### **Issue**: 401 Unauthorized
-**Solution**: Verify [auth method] and [credential] combination
-```bash
-[verification_command]
-```
-
-### **Issue**: 403 Forbidden
-**Solution**: Check user has "[Permission_1]" and "[Permission_2]" permissions
-
-### **Issue**: [Rate Limit Code] Rate Limited
-**Solution**: Implement retry with exponential backoff
-```python
-import time
-import random
-
-def retry_with_backoff(func, max_retries=3):
-    for attempt in range(max_retries):
-        try:
-            return func()
-        except RateLimitError:
-            wait_time = (2 ** attempt) + random.uniform(0, 1)
-            time.sleep(wait_time)
-    raise Exception("Max retries exceeded")
-```
-
-### **Issue**: Empty [Object] List
-**Solution**: Check if user has access to [parent objects] with [object type] [objects]
-
-### **Issue**: Need [Related Data]/Configuration But Want to Keep It Simple**
-**Solution**: Start with `/[primary_endpoint]` only. Add optional endpoints later if needed for advanced [object type] analytics
-
----
-
-## 💡 **Implementation Recommendations**
-
-### 🎯 **Phase 1: Start Simple (Recommended)**
-1. Implement only `/[api_path]/[primary_endpoint]`
-2. Extract basic [object] data ([field_id], [field_name], [field_type], [nested_object] info)
-3. This covers 90% of [object type] analytics needs
-
-### 🔧 **Phase 2: Add Advanced Features (If Needed)**
-1. Add `/[api_path]/[endpoint_1]/{objectId}` for detailed [object] info
-2. Add `/[api_path]/[endpoint_2]/{objectId}/[related_endpoint]` for [related data] analysis  
-3. Add `/[api_path]/[endpoint_3]/{objectId}/[config_endpoint]` for [workflow type] analysis
-4. Add `/[api_path]/[endpoint_4]/{objectId}/[additional_endpoint]` for [additional functionality]
-
-### ⚡ **Performance Tip**
-- **Simple approach**: 1 API call per [batch_size] [objects]
-- **Advanced approach**: 1 + N API calls (N = number of [objects] for details)
-- Start simple to minimize API usage and complexity!
-
----
-
-## 📞 Support Resources
-
-- **[Platform] API Documentation**: [API_DOCS_URL]
-- **Rate Limiting Guide**: [RATE_LIMIT_DOCS_URL]
-- **Authentication Guide**: [AUTH_DOCS_URL]
-- **[Object Type] Permissions Reference**: [PERMISSIONS_DOCS_URL]

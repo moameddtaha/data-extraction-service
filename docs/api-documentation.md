@@ -1,751 +1,434 @@
-# [Service Name] - API Documentation
+# HubSpot Deals ETL: REST API Documentation
 
-## 📋 Table of Contents
-1. [Overview](#overview)
-2. [Authentication](#authentication)
-3. [Base URLs](#base-urls)
-4. [Common Response Formats](#common-response-formats)
-5. [API Endpoints](#api-endpoints)
-6. [Health & Stats Endpoints](#health--stats-endpoints)
-7. [Error Handling](#error-handling)
-8. [Examples](#examples)
-9. [Rate Limiting](#rate-limiting)
-10. [Changelog](#changelog)
+The service exposes a small REST API to start HubSpot deal extractions, follow their progress, pause, resume or cancel them, and read the extracted deals.
 
-## 🔍 Overview
+Interactive docs (Swagger UI): **http://localhost:5200/docs/**. The OpenAPI spec is at `/api/swagger.json`.
 
-[Brief description of what your service does and its main purpose]
+## Overview
 
-### API Version
-- **Version**: [e.g., 1.0.0]
-- **Base Path**: [e.g., `/api/v1`]
-- **Content Type**: `application/json`
-- **Documentation**: Available at `/docs` (Swagger UI)
+| Item | Value |
+|---|---|
+| Framework | Flask + Flask-RESTX |
+| API prefix | `/api` |
+| Format | JSON in and out (`Content-Type: application/json`) |
+| Extraction | Runs in a background worker thread; `POST /api/scan/start` answers `202` straight away |
+| Version | 1.0.0 |
 
-### Key Features
-- **[Feature 1]**: [Description]
-- **[Feature 2]**: [Description]
-- **[Feature 3]**: [Description]
-- **[Feature 4]**: [Description]
-- **[Feature 5]**: [Description]
+Features: asynchronous scans, checkpoint-based pause and resume, per-tenant storage, paginated results, crash detection and cleanup.
 
-## 🔐 Authentication
+## Base URLs
 
-[Describe your authentication method - OAuth, API Keys, JWT, etc.]
+| Environment | URL | Start with |
+|---|---|---|
+| Development | `http://localhost:5200` | `docker-compose up -d --build` |
+| Staging | `http://localhost:5201` | `docker-compose --profile stage up -d` |
+| Production | `http://localhost:5202` | `docker-compose --profile prod up -d` |
 
-### Required Credentials
-- **[Credential 1]**: [Description]
-- **[Credential 2]**: [Description]
-- **[Credential 3]**: [Description]
+## Authentication
 
-### Required Permissions
-- `[Permission 1]` - [Description]
-- `[Permission 2]` - [Description]
-- `[Permission 3]` - [Description]
+The API itself has no login in this assessment build; run it on a trusted network. The **HubSpot** credentials travel inside each scan request:
 
-### Authentication Headers
-```
-Authorization: Bearer <token>
-Content-Type: application/json
+```json
+"auth": { "accessToken": "pat-na1-..." }
 ```
 
-## 🌐 Base URLs
+- Required scope on the HubSpot private app: `crm.objects.deals.read`.
+- The token is checked against HubSpot before the scan starts. A bad token gives a `failed` scan with a clear `errorMessage` (see below).
+- The token is encrypted before it is stored and is returned as `"[redacted]"` by every endpoint. It never appears in logs.
 
-### Development
-```
-http://localhost:[PORT]
-```
+## Common response formats
 
-### Staging
-```
-https://staging-api.your-domain.com
-```
+Success:
 
-### Production
-```
-https://api.your-domain.com
+```json
+{ "success": true, "data": { ... } }
 ```
 
-### Swagger Documentation
-```
-http://localhost:[PORT]/docs
-```
+Validation error (`400`):
 
-## 📊 Common Response Formats
-
-### Success Response
 ```json
 {
-  "status": "success",
-  "data": {},
-  "message": "Operation completed successfully",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### Error Response (Validation)
-```json
-{
-  "status": "error",
-  "message": "Input validation failed",
-  "errors": {
-    "[field_name]": "Field is required"
-  },
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### Error Response (Application Logic)
-```json
-{
-  "status": "error",
-  "error_code": "RESOURCE_NOT_FOUND",
-  "message": "The requested resource was not found",
-  "details": {},
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### Pagination Response
-```json
-{
-  "pagination": {
-    "current_page": 1,
-    "page_size": 50,
-    "total_items": 150,
-    "total_pages": 3,
-    "has_next": true,
-    "has_previous": false,
-    "next_page": 2,
-    "previous_page": null
+  "success": false,
+  "message": "Configuration validation failed: {...}",
+  "error": "Configuration validation failed: {...}",
+  "validation_errors": {
+    "config": {
+      "type": { "0": ["Must be one of: deal, deals."] },
+      "auth": { "accessToken": ["Shorter than minimum length 10."] }
+    }
   }
 }
 ```
 
-## 🔍 Scan Endpoints
+Application error (`404`, `409`, `400`, `500`):
 
-### 1. Start Extraction
-
-**POST** `/scan/start`
-
-Initiates a new calendar extraction process for the specified environment.
-
-#### Request Body
 ```json
-{
-  "config": {
-    "scanId": "unique-scan-identifier",
-    "type": ["calendar"],
-    "auth": {
-      "[auth_key_1]": "[auth_value_1]",
-      "[auth_key_2]": "[auth_value_2]",
-      "[auth_key_n]": "[auth_value_n]"
-    },
-    "dateRange": {
-      "startDate": "2024-01-01",
-      "endDate": "2024-12-31"
-    },
-    "user_upns": [
-      "user1@company.com",
-      "user2@company.com"
-    ]
-  }
-}
+{ "success": false, "message": "No scan found with ID: nope", "error": "No scan found with ID: nope" }
 ```
 
-#### Parameters
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `config.scanId` | string | Yes | Unique identifier for the scan (alphanumeric, hyphens, underscores only, max 255 chars) |
-| `config.type` | array | Yes | Service types to scan (must include "calendar") |
-| `config.auth.[auth_keys]` | string | Yes | Authentication credentials (service-specific keys and values) |
-| `config.dateRange.startDate` | string | Yes | Start date (YYYY-MM-DD format) |
-| `config.dateRange.endDate` | string | Yes | End date (YYYY-MM-DD format) |
-| `config.user_upns` | array | No | List of user emails to extract (optional) |
+Pagination block (list and results endpoints):
 
-#### Response
 ```json
-{
-  "message": "Calendar extraction started",
-  "scanId": "unique-scan-identifier",
-  "status": "started"
-}
+"pagination": { "total": 5, "limit": 100, "offset": 0, "hasMore": false, "returned": 5 }
 ```
 
-#### Status Codes
-- **202**: Extraction started successfully
-- **400**: Invalid request data
-- **409**: Extraction already in progress
-- **500**: Internal server error
+## Error codes
+
+| HTTP | When |
+|---|---|
+| 200 | OK |
+| 202 | Scan accepted or resuming in the background |
+| 400 | Invalid body or parameters; scan not in a state that allows the action; results asked for before the scan completed |
+| 404 | Scan not found |
+| 409 | A scan with this `scanId` already exists |
+| 500 | Unexpected server error |
+| 503 | `GET /health` when the database is down |
+
+HubSpot-side failures do not change the HTTP status of the start call (the scan runs in the background). They show up as `status: "failed"` with an `errorMessage`:
+
+| `errorMessage` starts with | Cause |
+|---|---|
+| `HubSpot credential validation failed: Invalid or expired access token` | 401 from HubSpot |
+| `HubSpot credential validation failed: Token is missing the crm.objects.deals.read scope` | 403 from HubSpot |
+| `HubSpot API error 429` | Rate limited after all retries |
+| `HubSpot API error 5xx` / `Network error calling HubSpot` | HubSpot down or unreachable after retries |
 
 ---
 
-### 2. Get Extraction Status
+## Health
 
-**GET** `/scan/status/{scan_id}`
+### `GET /health`
 
-Retrieves the current status of an extraction process.
+Service and database health. Used by Docker's health check.
 
-#### Path Parameters
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `scan_id` | string | Yes | Unique scan identifier |
-
-#### Response (Existing Extraction)
-```json
-{
-  "id": "internal-job-id",
-  "scanId": "unique-scan-identifier",
-  "status": "running",
-  "started_at": "2024-01-15T10:30:00Z",
-  "completed_at": null,
-  "error_message": null,
-  "created_at": "2024-01-15T10:30:00Z",
-  "updated_at": "2024-01-15T10:35:00Z",
-  "progress": {
-    "total_users": 10,
-    "completed_users": 6,
-    "total_events_extracted": 245,
-    "failed_users": 1,
-    "successful_users": 5
-  }
-}
+```bash
+curl http://localhost:5200/health
 ```
 
-#### Response (Non-existent Extraction)
-```json
-{
-  "id": null,
-  "scanId": null,
-  "status": "not_found",
-  "started_at": null,
-  "completed_at": null,
-  "error_message": null,
-  "created_at": null,
-  "updated_at": null
-}
-```
-
-#### Status Values
-- **pending**: Extraction queued but not started
-- **running**: Extraction in progress
-- **completed**: Extraction finished successfully
-- **failed**: Extraction failed with error
-- **cancelled**: Extraction cancelled by user
-- **not_found**: Extraction does not exist
-
-#### Status Codes
-- **200**: Always returns 200 (check `status` field for actual state)
-- **400**: Invalid scan ID format
-
----
-
-### 3. Cancel Extraction
-
-**POST** `/scan/cancel/{scan_id}`
-
-Cancels an ongoing extraction process.
-
-#### Path Parameters
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `scan_id` | string | Yes | Unique scan identifier |
-
-#### Response
-```json
-{
-  "message": "Extraction cancelled successfully",
-  "scanId": "unique-scan-identifier",
-  "status": "cancelled"
-}
-```
-
-#### Status Codes
-- **200**: Extraction cancelled successfully
-- **400**: Invalid scan ID format or extraction cannot be cancelled
-- **404**: Extraction not found
-- **500**: Internal server error
-
----
-
-### 4. Remove Extraction
-
-**DELETE** `/scan/remove/{scan_id}`
-
-Removes an extraction and all associated data from the system.
-
-#### Path Parameters
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `scan_id` | string | Yes | Unique scan identifier |
-
-#### Response
-```json
-{
-  "message": "Extraction and 1,234 events removed successfully",
-  "scanId": "unique-scan-identifier",
-  "status": "removed"
-}
-```
-
-#### Status Codes
-- **200**: Extraction removed successfully
-- **400**: Invalid scan ID format or extraction cannot be removed
-- **404**: Extraction not found
-- **500**: Internal server error
-
----
-
-### 5. Get Extraction Results
-
-**GET** `/scan/result/{scan_id}`
-
-Retrieves paginated extraction results with full event details.
-
-#### Path Parameters
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `scan_id` | string | Yes | Unique scan identifier |
-
-#### Query Parameters
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `page` | integer | No | 1 | Page number (minimum: 1) |
-| `page_size` | integer | No | 100 | Events per page (1-1000) |
-
-#### Response
-```json
-{
-  "scanId": "unique-scan-identifier",
-  "status": "completed",
-  "data": [],
-  "pagination": {
-    "current_page": 1,
-    "page_size": 100,
-    "total_events": 1500,
-    "total_pages": 15,
-    "has_next": true,
-    "has_previous": false,
-    "next_page": 2,
-    "previous_page": null
-  },
-  "count": 100,
-  "total_count": 1500,
-  "started_at": "2024-01-15T10:30:00Z",
-  "completed_at": "2024-01-15T10:45:00Z",
-  "error_message": null
-}
-```
-
-#### Status Codes
-- **200**: Results retrieved successfully
-- **400**: Invalid scan ID format or pagination parameters
-- **404**: Extraction not found
-- **500**: Internal server error
-
----
-
-### 6. Download Extraction Results
-
-**GET** `/scan/download/{scan_id}/{format}`
-
-Downloads extraction results in the specified format.
-
-#### Path Parameters
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `scan_id` | string | Yes | Unique scan identifier |
-| `format` | string | Yes | Download format (json, csv, excel) |
-
-#### Supported Formats
-- **json**: JSON format with pretty printing
-- **csv**: Comma-separated values with headers
-- **excel**: Microsoft Excel (.xlsx) format
-
-#### Response
-File download with appropriate content-type and Content-Disposition headers:
-- **JSON**: `Content-Type: application/json`
-- **CSV**: `Content-Type: text/csv`
-- **Excel**: `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
-
-#### Status Codes
-- **200**: File download initiated
-- **400**: Invalid scan ID format or unsupported format
-- **404**: Extraction not found
-- **500**: Internal server error
-
-#### Example URLs
-```
-GET /scan/download/my-scan-001/json
-GET /scan/download/my-scan-001/csv
-GET /scan/download/my-scan-001/excel
-```
-
----
-
-## 🏥 Health & Stats Endpoints
-
-### 1. Health Check
-
-**GET** `/health`
-
-Returns the overall health status of the service.
-
-#### Response (Healthy)
 ```json
 {
   "status": "healthy",
-  "timestamp": "2024-01-15T10:30:00Z",
-  "service": "[Service Name]",
-  "version": "1.0.0",
-  "checks": {
-    "database": "healthy",
-    "cache": "healthy",
-    "external_api": "healthy"
+  "timestamp": "2026-12-13T23:31:47.261313+00:00",
+  "service": "hubspot_deals_pipeline_dev",
+  "source_type": "hubspot_deals",
+  "database": "connected",
+  "version": "1.0.0"
+}
+```
+
+`200` when healthy, `503` with `"status": "unhealthy"` when Postgres is unreachable.
+
+### `GET /api/health`
+
+Same check with DLT pipeline details (`pipeline_name`, `destination_type`, `database_health`).
+
+---
+
+## Scans
+
+### 1. Start a scan: `POST /api/scan/start`
+
+Request body:
+
+```json
+{
+  "config": {
+    "scanId": "deals-scan-001",
+    "organizationId": "tenant-001",
+    "type": ["deals"],
+    "auth": {
+      "accessToken": "pat-na1-your-private-app-token"
+    },
+    "filters": {
+      "properties": ["hs_next_step"],
+      "includeArchived": false,
+      "dateRange": { "startDate": "2025-01-01", "endDate": "2026-12-31" },
+      "pageSize": 100,
+      "checkpointInterval": 10,
+      "pageDelaySeconds": 0
+    }
   }
 }
 ```
 
-#### Response (Unhealthy)
-```json
-{
-  "status": "unhealthy",
-  "timestamp": "2024-01-15T10:30:00Z",
-  "service": "[Service Name]",
-  "version": "1.0.0",
-  "checks": {
-    "database": "unhealthy: connection timeout",
-    "cache": "healthy",
-    "external_api": "degraded: high latency"
-  }
-}
-```
+| Field | Type | Required | Rules / meaning |
+|---|---|---|---|
+| `scanId` | string | yes | 1-255 chars, letters, digits, `_`, `-`. Must be unique. |
+| `organizationId` | string | yes | Tenant ID. Decides the Postgres schema `hubspot_deals_<tenant>`. |
+| `type` | array of string | yes | `["deals"]` or `["deal"]` |
+| `auth.accessToken` | string | yes | HubSpot private app token, at least 10 chars |
+| `filters.properties` | array of string | no | Extra deal properties to fetch on top of the defaults |
+| `filters.includeArchived` | boolean | no | Fetch archived deals instead of active ones (default `false`) |
+| `filters.dateRange` | object | no | `startDate` / `endDate` (`YYYY-MM-DD`) on `createdate` |
+| `filters.pageSize` | integer | no | 1-100 deals per HubSpot request (default 100) |
+| `filters.checkpointInterval` | integer | no | Save a checkpoint every N pages (default `CHECKPOINT_INTERVAL_PAGES`, 10) |
+| `filters.pageDelaySeconds` | integer | no | 0-10. Testing aid that slows the scan so pause and resume can be shown on a few deals |
 
-#### Status Codes
-- **200**: Service is healthy
-- **503**: Service is unhealthy
+Example:
 
----
-
-### 2. Service Statistics
-
-**GET** `/stats`
-
-Returns comprehensive service statistics and performance metrics.
-
-#### Response
-```json
-{
-  "total_requests": 15000,
-  "active_connections": 23,
-  "success_rate": 99.5,
-  "average_response_time": 125.5,
-  "errors_last_hour": 5,
-  "uptime": "7 days, 3:24:15",
-  "memory_usage": "512MB",
-  "cpu_usage": "15%",
-  "last_restart": "2024-01-08T10:30:00Z"
-}
-```
-
-#### Status Codes
-- **200**: Statistics retrieved successfully
-- **500**: Internal server error
-
----
-
-## ⚠️ Error Handling
-
-### Error Response Formats
-
-#### Validation Errors (400)
-Returned for input validation failures:
-```json
-{
-  "status": "error",
-  "error_code": "VALIDATION_ERROR",
-  "message": "Input validation failed",
-  "errors": {
-    "[field_name]": "[error_message]"
-  },
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-#### Authentication Errors (401)
-```json
-{
-  "status": "error",
-  "error_code": "UNAUTHORIZED",
-  "message": "Authentication required",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-#### Authorization Errors (403)
-```json
-{
-  "status": "error",
-  "error_code": "FORBIDDEN",
-  "message": "Insufficient permissions",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-#### Not Found Errors (404)
-```json
-{
-  "status": "error",
-  "error_code": "NOT_FOUND",
-  "message": "Resource not found",
-  "resource_id": "[id]",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-#### Conflict Errors (409)
-```json
-{
-  "status": "error",
-  "error_code": "CONFLICT",
-  "message": "Resource already exists",
-  "conflicting_field": "[field_name]",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-#### Rate Limit Errors (429)
-```json
-{
-  "status": "error",
-  "error_code": "RATE_LIMIT_EXCEEDED",
-  "message": "Too many requests",
-  "retry_after": 60,
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-#### Server Errors (500)
-```json
-{
-  "status": "error",
-  "error_code": "INTERNAL_ERROR",
-  "message": "An unexpected error occurred",
-  "incident_id": "inc_123456",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### Common Error Codes
-
-| Code | Description |
-|------|-------------|
-| `VALIDATION_ERROR` | Input validation failed |
-| `UNAUTHORIZED` | Authentication required |
-| `FORBIDDEN` | Insufficient permissions |
-| `NOT_FOUND` | Resource not found |
-| `CONFLICT` | Resource already exists |
-| `RATE_LIMIT_EXCEEDED` | Too many requests |
-| `INTERNAL_ERROR` | Server error |
-| `SERVICE_UNAVAILABLE` | Service temporarily unavailable |
-
----
-
-## 📚 Examples
-
-### Complete Extraction Workflow
-
-#### 1. Start Extraction
 ```bash
-curl -X POST "https://api.your-domain.com/scan/start" \
+curl -X POST http://localhost:5200/api/scan/start \
   -H "Content-Type: application/json" \
-  -d '{
-    "config": {
-      "scanId": "weekly-sync-001",
-      "type": ["calendar"],
-      "auth": {
-        "[auth_key_1]": "[auth_value_1]",
-        "[auth_key_2]": "[auth_value_2]"
-      },
-      "dateRange": {
-        "startDate": "2024-01-01",
-        "endDate": "2024-01-31"
-      },
-      "user_upns": [
-        "alice@company.com",
-        "bob@company.com"
-      ]
-    }
-  }'
+  -d '{"config":{"scanId":"deals-scan-001","organizationId":"tenant-001","type":["deals"],
+       "auth":{"accessToken":"'"$HUBSPOT_ACCESS_TOKEN"'"}}}'
 ```
 
-#### 2. Monitor Progress
-```bash
-curl "https://api.your-domain.com/scan/status/weekly-sync-001"
-```
+Response `202`:
 
-#### 3. Get Results
-```bash
-curl "https://api.your-domain.com/scan/result/weekly-sync-001?page=1&page_size=50"
-```
-
-#### 4. Download Results
-```bash
-# Download as CSV
-curl "https://api.your-domain.com/scan/download/weekly-sync-001/csv" \
-  -o "calendar_results.csv"
-
-# Download as Excel
-curl "https://api.your-domain.com/scan/download/weekly-sync-001/excel" \
-  -o "calendar_results.xlsx"
-
-# Download as JSON
-curl "https://api.your-domain.com/scan/download/weekly-sync-001/json" \
-  -o "calendar_results.json"
-```
-
-#### 5. Cancel Extraction (if needed)
-```bash
-curl -X POST "https://api.your-domain.com/scan/cancel/weekly-sync-001"
-```
-
-#### 6. Remove Extraction (cleanup)
-```bash
-curl -X DELETE "https://api.your-domain.com/scan/remove/weekly-sync-001"
-```
-
-### PowerShell Examples
-
-#### Start Extraction
-```powershell
-$body = @{
-  config = @{
-    scanId = "powershell-test-001"
-    type = @("calendar")
-    auth = @{
-      "[auth_key_1]" = "[auth_value_1]"
-      "[auth_key_2]" = "[auth_value_2]"
-    }
-    dateRange = @{
-      startDate = "2024-01-01"
-      endDate = "2024-01-31"
-    }
-    user_upns = @("user@company.com")
-  }
-} | ConvertTo-Json -Depth 10
-
-Invoke-RestMethod -Uri "https://api.your-domain.com/scan/start" -Method Post -Body $body -ContentType "application/json"
-```
-
-#### Get Status
-```powershell
-Invoke-RestMethod -Uri "https://api.your-domain.com/scan/status/powershell-test-001"
-```
-
-#### Download Results
-```powershell
-# Download Excel file
-Invoke-WebRequest -Uri "https://api.your-domain.com/scan/download/powershell-test-001/excel" -OutFile "results.xlsx"
-
-# Download CSV file
-Invoke-WebRequest -Uri "https://api.your-domain.com/scan/download/powershell-test-001/csv" -OutFile "results.csv"
-```
-
-### Python Examples
-
-#### Start Extraction
-```python
-import requests
-
-url = "https://api.your-domain.com/scan/start"
-payload = {
-    "config": {
-        "scanId": "python-test-001",
-        "type": ["calendar"],
-        "auth": {
-            "[auth_key_1]": "[auth_value_1]",
-            "[auth_key_2]": "[auth_value_2]"
-        },
-        "dateRange": {
-            "startDate": "2024-01-01",
-            "endDate": "2024-01-31"
-        },
-        "user_upns": ["user@company.com"]
-    }
+```json
+{
+  "success": true,
+  "scanId": "deals-scan-001",
+  "status": "pending",
+  "message": "Scan initialization accepted and is now processing in the background.",
+  "statusUrl": "/api/scan/deals-scan-001/status"
 }
-
-response = requests.post(url, json=payload)
-print(response.json())
 ```
 
-#### Monitor Progress
-```python
-import requests
-import time
+Other responses: `400` (validation), `409` (`A scan with ID 'deals-scan-001' already exists`), `500`.
 
-scan_id = "python-test-001"
-url = f"https://api.your-domain.com/scan/status/{scan_id}"
+### 2. Scan status: `GET /api/scan/{scanId}/status`
 
-while True:
-    response = requests.get(url)
-    status = response.json()
-    
-    print(f"Status: {status['status']}")
-    
-    if status['status'] in ['completed', 'failed', 'cancelled', 'not_found']:
-        break
-    
-    time.sleep(10)  # Check every 10 seconds
+```bash
+curl http://localhost:5200/api/scan/deals-scan-001/status
 ```
 
-#### Get Paginated Results
-```python
-import requests
-
-scan_id = "python-test-001"
-page = 1
-all_events = []
-
-while True:
-    url = f"https://api.your-domain.com/scan/result/{scan_id}?page={page}&page_size=100"
-    response = requests.get(url)
-    
-    if response.status_code == 200:
-        data = response.json()
-        all_events.extend(data['data'])
-        
-        if not data['pagination']['has_next']:
-            break
-        
-        page += 1
-    else:
-        print(f"Error: {response.status_code}")
-        break
-
-print(f"Total events retrieved: {len(all_events)}")
+```json
+{
+  "success": true,
+  "data": {
+    "scanId": "deals-scan-001",
+    "organizationId": "tenant-001",
+    "type": "deals",
+    "status": "completed",
+    "startTime": "2026-12-13T23:33:00.518415+00:00",
+    "endTime": "2026-12-13T23:33:01.801826+00:00",
+    "lastHeartbeat": "2026-12-13T23:33:01.640073+00:00",
+    "recordsExtracted": 5,
+    "errorMessage": null,
+    "config": {
+      "auth": "[redacted]",
+      "filters": { "includeArchived": false, "pageSize": 100, "pageDelaySeconds": 0 },
+      "type": ["deals"]
+    },
+    "metadata": {
+      "pipeline_name": "hubspot_deals_extraction",
+      "destination": "postgres",
+      "dataset_name": "hubspot_deals_tenant_001",
+      "source_type": "hubspot_deals",
+      "extraction_summary": { "total_records": 5 },
+      "table_record_counts": { "hubspot_deals": 5 },
+      "completed_at": "2026-12-13T23:33:01.800142+00:00"
+    },
+    "duration": 1.283411,
+    "checkpointInfo": {
+      "latestCheckpoint": {
+        "phase": "main_data_completed",
+        "recordsProcessed": 5,
+        "cursor": null,
+        "pageNumber": 1,
+        "batchSize": 100,
+        "checkpoint_data": { "service": "hubspot_deals", "completion_status": "success", "total_pages": 1 }
+      },
+      "lastCheckpointAt": "2026-12-13T23:33:01.638996+00:00"
+    }
+  }
+}
 ```
 
-#### Download Results
-```python
-import requests
+Status values:
 
-scan_id = "python-test-001"
+| Status | Meaning |
+|---|---|
+| `pending` | Accepted, worker not started yet |
+| `running` | Fetching and loading deals |
+| `completed` | All pages loaded |
+| `failed` | Token check or extraction failed; see `errorMessage` |
+| `paused` | Stopped at a page boundary; can be resumed |
+| `resuming` | Resume accepted, worker restarting from the checkpoint |
+| `cancelled` | Stopped by the user; cannot be resumed |
+| `crashed` | No heartbeat for too long (see maintenance); can be resumed |
 
-# Download different formats
-formats = ['json', 'csv', 'excel']
-for fmt in formats:
-    url = f"https://api.your-domain.com/scan/download/{scan_id}/{fmt}"
-    response = requests.get(url)
-    
-    if response.status_code == 200:
-        filename = f"calendar_results.{fmt if fmt != 'excel' else 'xlsx'}"
-        with open(filename, 'wb') as f:
-            f.write(response.content)
-        print(f"Downloaded {filename}")
-    else:
-        print(f"Failed to download {fmt}: {response.status_code}")
+`404` when the scan does not exist.
+
+### 3. Pause: `POST /api/scan/{scanId}/pause`
+
+Allowed for `running` or `pending` scans. The worker stops before the next page, saves a `main_data_paused` checkpoint with the next cursor, and loads the deals fetched so far.
+
+```json
+{
+  "success": true,
+  "scanId": "deals-scan-001",
+  "message": "Job deals-scan-001 has been paused successfully",
+  "data": { "previousStatus": "running", "currentStatus": "paused",
+            "progress": { "recordsProcessed": 2, "currentPage": 2, "phase": "main_data" } }
+}
 ```
 
-#### Error Handling
-```python
-import requests
+`400` for other states, `404` if not found.
+
+### 4. Resume: `POST /api/scan/{scanId}/resume`
+
+Allowed for `paused` or `crashed` scans that have a checkpoint. Continues from the checkpoint's cursor; deals already loaded are not fetched again, and the table merges on `id`, so nothing is duplicated.
+
+Response `202`:
+
+```json
+{
+  "success": true,
+  "scanId": "deals-scan-001",
+  "message": "Job deals-scan-001 is resuming from checkpoint",
+  "data": {
+    "previousStatus": "paused",
+    "currentStatus": "resuming",
+    "resumePoint": { "page": 2, "recordsProcessed": 2, "phase": "main_data_paused", "cursor": "2" }
+  }
+}
+```
+
+`400` (`Cannot resume job with status: completed ...`), `404`.
+
+### 5. Cancel: `POST /api/scan/{scanId}/cancel`
+
+Allowed for any scan that is not `completed`, `failed` or `cancelled`. `400` with `Cannot cancel job with status: completed` otherwise.
+
+### 6. Remove: `DELETE /api/scan/{scanId}/remove`
+
+Deletes the job, its checkpoints and the deal rows whose `_scan_id` is this scan. Active scans must be cancelled first (`400`).
+
+### 7. List scans: `GET /api/scan/list`
+
+| Query | Default | |
+|---|---|---|
+| `organizationId` | all | Filter by tenant |
+| `limit` | 20 | Max 100 |
+| `offset` | 0 | |
+
+```json
+{
+  "success": true,
+  "data": {
+    "scans": [ { "scanId": "deals-scan-001", "status": "completed", "recordsExtracted": 5, "config": { "auth": "[redacted]" } } ],
+    "pagination": { "total": 1, "limit": 20, "offset": 0, "hasMore": false, "returned": 1 }
+  }
+}
+```
+
+### 8. Statistics: `GET /api/scan/statistics?organizationId=`
+
+```json
+{
+  "success": true,
+  "data": {
+    "total_jobs": 5,
+    "status_breakdown": { "pending": 0, "running": 0, "completed": 4, "paused": 0, "failed": 1,
+                          "cancelled": 0, "crashed": 0, "resuming": 0 },
+    "recent_jobs_7_days": 5,
+    "total_records_extracted": 20
+  }
+}
+```
+
+---
+
+## Results
+
+Results are available once a scan is `completed` (`400` otherwise). They come from the tenant's `hubspot_deals` table.
+
+### 9. Tables: `GET /api/results/{scanId}/tables`
+
+```json
+{
+  "success": true,
+  "data": {
+    "scanId": "deals-scan-001",
+    "datasetName": "hubspot_deals_tenant_001",
+    "tables": [ { "name": "hubspot_deals", "rowCount": 5, "extractedCount": 5 } ],
+    "totalTables": 1
+  }
+}
+```
+
+### 10. Deals: `GET /api/results/{scanId}/result`
+
+| Query | Default | |
+|---|---|---|
+| `tableName` | `hubspot_deals` | Letters, digits and `_` only |
+| `limit` | 100 | Max 500 |
+| `offset` | 0 | |
+
+```bash
+curl "http://localhost:5200/api/results/deals-scan-001/result?tableName=hubspot_deals&limit=2"
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "scanId": "deals-scan-001",
+    "tableName": "hubspot_deals",
+    "records": [
+      {
+        "id": "1005",
+        "dealname": "Qualified - Stark Industries",
+        "amount": 100000.0,
+        "dealstage": "qualifiedtobuy",
+        "pipeline": "default",
+        "closedate": "2026-03-31T00:00:00+00:00",
+        "createdate": "2025-12-13T10:00:00+00:00",
+        "description": "Enterprise rollout, large opportunity",
+        "hs_is_closed": false,
+        "hs_is_closed_won": false,
+        "archived": false,
+        "properties": { "dealname": "Qualified - Stark Industries", "amount": "100000", "...": "..." },
+        "_extracted_at": "2026-12-13T23:33:01.638347+00:00",
+        "_scan_id": "deals-scan-001",
+        "_tenant_id": "tenant-001",
+        "_page_number": 1,
+        "_source_service": "hubspot_deals",
+        "_dlt_load_id": "1797204781.610866",
+        "_dlt_id": "nXaSczRPZv0thQ"
+      }
+    ],
+    "pagination": { "total": 5, "limit": 2, "offset": 0, "hasMore": true, "returned": 2 },
+    "availableTables": ["hubspot_deals"],
+    "columns": ["id", "dealname", "amount", "..."]
+  }
+}
+```
+
+---
+
+## Pipeline and maintenance
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/pipeline/info` | DLT pipeline name, destination and database health |
+| `GET /api/stats` | Service info plus job statistics |
+| `POST /api/maintenance/cleanup` | Body `{"daysOld": 7}` (1-365). Deletes jobs older than that |
+| `POST /api/maintenance/detect-crashed?timeoutMinutes=10` | Marks running jobs without a recent heartbeat as `crashed`, so they can be resumed |
+
+---
+
+## Typical flow
+
+```bash
+BASE=http://localhost:5200
+
+# 1. start
+curl -s -X POST $BASE/api/scan/start -H "Content-Type: application/json" \
+  -d '{"config":{"scanId":"deals-001","organizationId":"tenant-001","type":["deals"],
+       "auth":{"accessToken":"'"$HUBSPOT_ACCESS_TOKEN"'"}}}'
+
+# 2. poll until "completed"
+curl -s $BASE/api/scan/deals-001/status
+
+# 3. read the deals
+curl -s "$BASE/api/results/deals-001/result?tableName=hubspot_deals"
+
+# Pause and resume (use pageSize 1 and pageDelaySeconds 3 to see it on 5 deals)
+curl -s -X POST $BASE/api/scan/deals-002/pause
+curl -s -X POST $BASE/api/scan/deals-002/resume
+```
+
+`scripts/run_extraction_test.py` runs all of this automatically and writes the output to `test-results/`.

@@ -11,6 +11,15 @@ from loki_logger import get_logger, log_business_event, log_security_event
 from encrypter import Encrypter
 
 
+def redact_auth(job_dict: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy of a job dict whose stored credentials are hidden."""
+    config = dict(job_dict.get("config") or {})
+    if config.get("auth"):
+        config["auth"] = "[redacted]"
+    job_dict["config"] = config
+    return job_dict
+
+
 class JobService:
     """Service for managing job lifecycle and operations"""
 
@@ -30,7 +39,7 @@ class JobService:
                 db.add(job)
                 db.flush()
 
-                job_dict = job.to_dict()
+                job_dict = redact_auth(job.to_dict())
 
                 self.logger.info(
                     "Creating job",
@@ -461,7 +470,7 @@ class JobService:
                 if not job:
                     return None
 
-                result = job.to_dict()
+                result = redact_auth(job.to_dict())
 
                 if result.get("endTime"):
                     duration = calculate_duration(
@@ -519,7 +528,7 @@ class JobService:
 
                 result = []
                 for job in jobs:
-                    job_dict = job.to_dict()
+                    job_dict = redact_auth(job.to_dict())
                     if job_dict.get("endTime"):
                         duration = calculate_duration(
                             job_dict["startTime"], job_dict["endTime"]

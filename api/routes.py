@@ -8,6 +8,7 @@ from flask import request, g
 from marshmallow import ValidationError
 import logging
 from datetime import datetime
+import re
 import uuid
 
 from .swagger_schemas import register_models
@@ -44,13 +45,11 @@ def create_api():
     
     # Create namespaces
     scan_ns = Namespace('scan', description='Scan operations')
-    users_ns = Namespace('users', description='User-related operations')
     results_ns = Namespace('results', description='Results retrieval operations')
     pipeline_ns = Namespace('pipeline', description='Pipeline operations')
     maintenance_ns = Namespace('maintenance', description='Maintenance operations')
     
     api.add_namespace(scan_ns)
-    api.add_namespace(users_ns)
     api.add_namespace(results_ns)
     api.add_namespace(pipeline_ns)
     api.add_namespace(maintenance_ns)
@@ -127,8 +126,8 @@ def create_api():
                         "error": f"A scan with ID '{scan_config.scanId}' already exists"
                     }, 409
 
-                # Start scan
-                executor.submit(asyncio.run, extraction_service.start_scan(validated_config))
+                # Create the job now and run the extraction on a worker thread
+                submit_result = extraction_service.submit_scan(executor, validated_config)
                 
                 logger.info(
                     "Scan accepted for processing",
@@ -148,7 +147,10 @@ def create_api():
                 
                 return {
                     "success": True,
-                    "message": "Scan initialization accepted and is now processing in the background."
+                    "scanId": submit_result["scanId"],
+                    "status": submit_result["status"],
+                    "message": "Scan initialization accepted and is now processing in the background.",
+                    "statusUrl": f"{api_config['prefix']}/scan/{submit_result['scanId']}/status"
                 }, 202
 
             except Exception as e:
@@ -409,7 +411,7 @@ def create_api():
 
     @results_ns.route('/<string:scan_id>/result')
     class GetScanResults(Resource):
-        @results_ns.param('tableName', 'Name of the table to query (default: users)', default='users')
+        @results_ns.param('tableName', 'Name of the table to query (default: hubspot_deals)', default='hubspot_deals')
         @results_ns.param('limit', f'Number of records per page (max {api_config["max_results_limit"]})', type=int, default=api_config['default_results_limit'])
         @results_ns.param('offset', 'Number of records to skip', type=int, default=0)
         @results_ns.response(404, 'Scan not found')
@@ -420,7 +422,13 @@ def create_api():
             request_id = getattr(g, 'request_id', str(uuid.uuid4()))
             
             try:
-                table_name = request.args.get('tableName', 'users')
+                table_name = request.args.get('tableName', 'hubspot_deals')
+                if not re.fullmatch(r'[A-Za-z0-9_]{1,63}', table_name or ''):
+                    return {
+                        "success": False,
+                        "message": "Invalid tableName",
+                        "error": "tableName may only contain letters, numbers and underscores"
+                    }, 400
                 
                 # Validate pagination
                 try:
@@ -828,6 +836,32 @@ def create_api():
                     "message": f"Failed to pause scan: {str(e)}",
                     "error": str(e)
                 }, 500
+
+
+    @scan_ns.route('/<string:scan_id>/resume')
+    class ResumeScan(Resource):
+        @scan_ns.response(202, 'Scan is resuming from its latest checkpoint')
+        @scan_ns.response(400, 'Cannot resume scan')
+        @scan_ns.response(404, 'Scan not found')
+        @scan_ns.response(500, 'Internal server error')
+        def post(self, scan_id):
+            """Resume a paused or crashed scan from its latest checkpoint"""
+            request_id = getattr(g, 'request_id', str(uuid.uuid4()))
+            try:
+                result = extraction_service.submit_resume(executor, scan_id)
+                if result.get('success'):
+                    logger.info("Scan resume accepted",
+                                extra={'request_id': request_id, 'scan_id': scan_id})
+                    return result, 202
+                message = result.get('message', 'Cannot resume scan')
+                status_code = 404 if "not found" in message.lower() else 400
+                return {"success": False, "message": message, "error": message}, status_code
+            except Exception as e:
+                logger.error("Error resuming scan",
+                             extra={'request_id': request_id, 'scan_id': scan_id, 'error': str(e)},
+                             exc_info=True)
+                return {"success": False, "message": f"Failed to resume scan: {str(e)}",
+                        "error": str(e)}, 500
 
 
     logger.info(

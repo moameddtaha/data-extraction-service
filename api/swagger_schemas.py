@@ -1,5 +1,5 @@
 """
-Swagger/OpenAPI schema definitions for HubSpot User Extraction API
+Swagger/OpenAPI schema definitions for the HubSpot Deals Extraction API
 """
 from flask_restx import fields, Api
 
@@ -10,7 +10,8 @@ def register_models(api: Api):
     auth_model = api.model('Auth', {
         'accessToken': fields.String(
             required=True, 
-            description='API access token for authentication', 
+            description='HubSpot private app access token (scope crm.objects.deals.read). Encrypted at rest, never returned.',
+            example='pat-na1-your-private-app-token'
         )
     })
 
@@ -30,15 +31,18 @@ def register_models(api: Api):
     filters_model = api.model('Filters', {
         'properties': fields.List(
             fields.String, 
-            description='User properties to extract',
-            example=['id', 'email', 'firstName', 'lastName', 'roleId', 'createdAt']
+            description='Extra deal properties to request (added to the default set)',
+            example=['dealname', 'amount', 'dealstage', 'closedate']
         ),
         'includeArchived': fields.Boolean(
-            description='Include archived users',
+            description='Include archived deals',
             default=False,
             example=False
         ),
-        'dateRange': fields.Nested(date_range_model, description='Date range filter')
+        'dateRange': fields.Nested(date_range_model, description='Only keep deals whose createdate falls in this range'),
+        'pageSize': fields.Integer(description='Deals per HubSpot request (1-100)', default=100, example=100),
+        'checkpointInterval': fields.Integer(description='Save a checkpoint every N pages', example=10),
+        'pageDelaySeconds': fields.Integer(description='Testing aid: seconds to wait between pages (0-10)', default=0, example=0)
     })
 
     # Scan configuration model
@@ -46,18 +50,18 @@ def register_models(api: Api):
         'scanId': fields.String(
             required=True, 
             description='Unique identifier for the scan',
-            example='hubspot-users-scan-2025-001'
+            example='hubspot-deals-scan-001'
         ),
         'organizationId': fields.String(
             required=True, 
-            description='Organization identifier',
-            example='org-12345'
+            description='Tenant identifier (for example the HubSpot portal/Hub ID). Data is stored per tenant.',
+            example='tenant-001'
         ),
         'type': fields.List(
             fields.String, 
             required=True,
-            description='Type of scan (must be "user")',
-            example=['user']
+            description='Type of scan ("deal" or "deals")',
+            example=['deals']
         ),
         'auth': fields.Nested(auth_model, required=True),
         'filters': fields.Nested(filters_model, description='Scan filters')

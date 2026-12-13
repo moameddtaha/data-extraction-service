@@ -14,7 +14,8 @@ from utils import (
     build_dlt_env_vars,
 )
 from .database_service import DatabaseService
-from .data_source import create_data_source
+from .data_source import create_data_source, RESOURCE_NAME
+from .hubspot_api_service import HubSpotAPIService
 
 from .job_service import JobService
 from loki_logger import get_logger, log_business_event, log_security_event
@@ -27,6 +28,10 @@ class ExtractionService:
         self.config = config
         self.source_type = source_type
         self.job_service = JobService()
+        self.api_service = HubSpotAPIService(
+            base_url=config.get("hubspot_api_base_url"),
+            timeout=config.get("hubspot_api_timeout"),
+        )
         self.logger = get_logger(__name__)
 
         self._setup_dlt_environment()
@@ -139,6 +144,7 @@ class ExtractionService:
                 check_cancel_callback=check_cancel_callback,
                 check_pause_callback=check_pause_callback,
                 resume_from=resume_from,
+                api_service=self.api_service,
             )
 
         except Exception as e:
@@ -149,49 +155,43 @@ class ExtractionService:
             )
             raise
 
-    async def start_scan(self, request_config: Dict[str, Any]) -> Dict[str, Any]:
-        """Start new data extraction scan"""
+    def submit_scan(self, executor, request_config: Dict[str, Any]) -> Dict[str, Any]:
+        """Create the job record now and run the extraction on a worker thread.
+
+        The job exists before the API answers, so a status call right after
+        ``POST /scan/start`` already finds it (status ``pending``).
+        """
         scan_id = request_config.get("scanId", "unknown")
+        self.job_service.create_job(request_config)
+        executor.submit(self.run_scan_blocking, request_config)
+        log_business_event(
+            self.logger,
+            "scan_initiated",
+            scan_id=scan_id,
+            organization_id=request_config.get("organizationId"),
+        )
+        return {
+            "success": True,
+            "scanId": scan_id,
+            "status": JobStatus.PENDING.value,
+            "message": f"{self.source_type} extraction scan initiated successfully",
+        }
 
-        try:
-            self.logger.info(
-                "Scan initiation requested",
-                extra={
-                    "operation": "start_scan",
-                    "scan_id": scan_id,
-                    "organization_id": request_config.get("organizationId"),
-                },
-            )
+    def run_scan_blocking(self, request_config: Dict[str, Any]) -> None:
+        """Entry point for worker threads: run setup + extraction to completion."""
+        asyncio.run(self._execute_scan_with_setup(request_config))
 
-            # Start background task
-            asyncio.create_task(self._execute_scan_with_setup(request_config))
+    def submit_resume(self, executor, scan_id: str) -> Dict[str, Any]:
+        """Mark a paused/crashed scan as resuming and continue it on a worker thread."""
+        result = self.job_service.resume_job(scan_id)
+        if result.get("success"):
+            executor.submit(lambda: asyncio.run(self._execute_scan(scan_id)))
+        return result
 
-            log_business_event(
-                self.logger,
-                "scan_initiated",
-                scan_id=scan_id,
-                organization_id=request_config.get("organizationId"),
-            )
-
-            return {
-                "success": True,
-                "scanId": scan_id,
-                "status": "initializing",
-                "message": f"{self.source_type} extraction scan initiated successfully",
-            }
-
-        except Exception as e:
-            self.logger.error(
-                "Failed to initiate scan",
-                extra={"operation": "start_scan", "scan_id": scan_id, "error": str(e)},
-                exc_info=True,
-            )
-            return {
-                "success": False,
-                "scanId": scan_id,
-                "error": str(e),
-                "message": "Failed to initiate scan",
-            }
+    async def start_scan(self, request_config: Dict[str, Any]) -> Dict[str, Any]:
+        """Run a scan to completion (kept for callers that manage their own threads)."""
+        await self._execute_scan_with_setup(request_config)
+        return {"success": True, "scanId": request_config.get("scanId", "unknown")}
 
     async def _execute_scan_with_setup(self, request_config: Dict[str, Any]):
         """Handle setup validation and execution in background"""
@@ -204,14 +204,16 @@ class ExtractionService:
             )
 
             # Database health check
-            if not check_database_health():
+            db_status = check_database_health()
+            if not (db_status.get("healthy") if isinstance(db_status, dict) else db_status):
                 error_msg = "Database is not available"
                 self.logger.error(
                     "Database health check failed",
                     extra={"operation": "scan_setup", "scan_id": scan_id},
                 )
                 try:
-                    job = self.job_service.create_job(request_config)
+                    if not self.job_service.get_job(scan_id):
+                        self.job_service.create_job(request_config)
                     self.job_service.fail_job(scan_id, error_msg)
                 except Exception:
                     pass
@@ -219,7 +221,9 @@ class ExtractionService:
 
             # Check for existing job
             existing_job = self.job_service.get_job(scan_id)
-            if existing_job:
+            if existing_job and existing_job["status"] == JobStatus.PENDING.value:
+                pass  # created by submit_scan, carry on
+            elif existing_job:
                 if existing_job["status"] == JobStatus.CRASHED.value:
                     self.job_service.update_job_status(scan_id, JobStatus.RESUMING)
                     self.logger.info(
@@ -243,6 +247,29 @@ class ExtractionService:
                     "Job created successfully",
                     extra={"operation": "scan_setup", "scan_id": scan_id},
                 )
+
+            # Validate the HubSpot token before starting the pipeline
+            job_with_auth = self.job_service.get_job(scan_id, decrypt=True) or {}
+            access_token = ((job_with_auth.get("config") or {}).get("auth") or {}).get(
+                "accessToken"
+            ) or (request_config.get("auth") or {}).get("accessToken")
+            validation = self.api_service.validate_credentials(access_token)
+            if not validation.get("valid"):
+                self.logger.error(
+                    "HubSpot credential validation failed",
+                    extra={
+                        "operation": "scan_setup",
+                        "scan_id": scan_id,
+                        "reason": validation.get("message"),
+                    },
+                )
+                self.job_service.fail_job(
+                    scan_id,
+                    f"HubSpot credential validation failed: {validation.get('message')}",
+                    {"error_details": {"failure_stage": "credential_validation",
+                                       "status_code": validation.get("status_code")}},
+                )
+                return
 
             # Update status and start execution
             self.job_service.update_job_status(scan_id, JobStatus.RUNNING)
@@ -294,6 +321,10 @@ class ExtractionService:
                 extra={"operation": "execute_scan", "job_id": job_id},
             )
 
+            if job.get("status") == JobStatus.RESUMING.value:
+                self.job_service.update_job_status(job_id, JobStatus.RUNNING)
+                self.job_service.update_job_heartbeat(job_id)
+
             job_config = job["config"] or {}
             auth_config = job_config.get("auth", {})
             filters = job_config.get("filters", {})
@@ -315,7 +346,7 @@ class ExtractionService:
                 job_id=job["scanId"],
             )
 
-            dataset_name = build_dataset_name(job["organizationId"])
+            dataset_name = build_dataset_name(job["organizationId"], prefix=self.source_type)
             pipeline = dlt.pipeline(
                 pipeline_name=self.pipeline_name,
                 destination=self.destination,
@@ -330,7 +361,17 @@ class ExtractionService:
                 extra={"operation": "execute_scan", "job_id": job_id},
             )
 
-            pipeline.run(source_functions)
+            load_info = pipeline.run(source_functions)
+            self.logger.info(
+                "DLT pipeline finished",
+                extra={
+                    "operation": "execute_scan",
+                    "job_id": job_id,
+                    "load_packages": len(getattr(load_info, "loads_ids", []) or []),
+                },
+            )
+
+            self._ensure_deal_indexes(pipeline)
 
             # Get final record count
             latest_checkpoint = self.job_service.get_latest_checkpoint(job_id)
@@ -349,15 +390,25 @@ class ExtractionService:
                 "completed_at": datetime.now(timezone.utc).isoformat(),
             }
             current_job = self.job_service.get_job(job_id)
-            if current_job and current_job.get("status") == JobStatus.CANCELLED.value:
+            if current_job and current_job.get("status") in (
+                JobStatus.CANCELLED.value,
+                JobStatus.PAUSED.value,
+            ):
                 self.logger.info(
-                    "Job was cancelled during execution, keeping cancelled status",
-                    extra={"operation": "execute_scan", "job_id": job_id}
+                    "Job was cancelled or paused during execution, keeping its status",
+                    extra={
+                        "operation": "execute_scan",
+                        "job_id": job_id,
+                        "status": current_job.get("status"),
+                    },
                 )
                 return  # Don't mark as completed
-            
-            # Only complete if not cancelled
-            self.job_service.complete_job(job_id, records_extracted, metadata)
+
+            # Record per-table row counts for the results endpoints
+            try:
+                metadata["table_record_counts"] = {RESOURCE_NAME: records_extracted}
+            except Exception:
+                pass
 
             self.job_service.complete_job(job_id, records_extracted, metadata)
 
@@ -395,14 +446,42 @@ class ExtractionService:
 
             log_business_event(self.logger, "scan_failed", job_id=job_id, error=str(e))
 
+    # Indexes documented in docs/database-schema.md. DLT creates the table and
+    # columns; these indexes speed up the usual tenant / stage / date queries.
+    DEAL_INDEXES = [
+        ("idx_hubspot_deals_id", "UNIQUE", '("id")'),
+        ("idx_hubspot_deals_tenant", "", '("_tenant_id")'),
+        ("idx_hubspot_deals_tenant_stage", "", '("_tenant_id", "dealstage")'),
+        ("idx_hubspot_deals_closedate", "", '("closedate")'),
+        ("idx_hubspot_deals_createdate", "", '("createdate")'),
+        ("idx_hubspot_deals_lastmodified", "", '("hs_lastmodifieddate")'),
+        ("idx_hubspot_deals_scan", "", '("_scan_id")'),
+    ]
+
+    def _ensure_deal_indexes(self, pipeline) -> None:
+        """Create the deal table indexes if they are missing (idempotent)."""
+        try:
+            with pipeline.sql_client() as client:
+                table = client.make_qualified_table_name(RESOURCE_NAME)
+                for name, unique, columns in self.DEAL_INDEXES:
+                    client.execute_sql(
+                        f"CREATE {unique} INDEX IF NOT EXISTS {name} ON {table} {columns}"
+                    )
+        except Exception as e:
+            # The table may not exist yet (for example a scan that returned no deals)
+            self.logger.warning(
+                "Could not create deal indexes",
+                extra={"operation": "ensure_indexes", "error": str(e)},
+            )
+
     def pause_scan(self, scan_id: str) -> Dict[str, Any]:
         return self.job_service.pause_job(scan_id)
 
     async def resume_scan(self, scan_id: str) -> Dict[str, Any]:
+        """Resume a paused or crashed scan and run it to completion."""
         result = self.job_service.resume_job(scan_id)
         if result.get("success"):
-            # Start background execution task
-            asyncio.create_task(self._execute_scan(scan_id))
+            await self._execute_scan(scan_id)
         return result
 
     def get_scan_status(self, scan_id: str) -> Optional[Dict[str, Any]]:

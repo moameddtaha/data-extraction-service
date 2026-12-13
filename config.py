@@ -5,8 +5,8 @@ from typing import Dict, Any
 class Config:
     """Base application configuration"""
     APP_VERSION= os.environ.get('APP_VERSION', '1.0.0')
-    APP_TITLE = os.environ.get('APP_TITLE', 'Data Extraction Service')
-    APP_DESCRIPTION = os.environ.get('APP_DESCRIPTION', 'Service for extracting and loading data using DLT')
+    APP_TITLE = os.environ.get('APP_TITLE', 'HubSpot Deals Extraction Service')
+    APP_DESCRIPTION = os.environ.get('APP_DESCRIPTION', 'Extracts HubSpot CRM deals with DLT and loads them into PostgreSQL')
 
     # Flask settings
     SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production-immediately')
@@ -50,6 +50,16 @@ class Config:
     API_RETRY_ATTEMPTS = int(os.environ.get('API_RETRY_ATTEMPTS', 3))
     API_RETRY_DELAY = int(os.environ.get('API_RETRY_DELAY', 1))
     
+    # HubSpot API settings (the access token comes with each scan request, never from env)
+    HUBSPOT_API_BASE_URL = os.environ.get('HUBSPOT_API_BASE_URL', 'https://api.hubapi.com')
+    HUBSPOT_API_TIMEOUT = int(os.environ.get('HUBSPOT_API_TIMEOUT', 30))
+    HUBSPOT_DEALS_ENDPOINT = '/crm/v3/objects/deals'
+    HUBSPOT_PAGE_SIZE = int(os.environ.get('HUBSPOT_PAGE_SIZE', 100))
+    HUBSPOT_MAX_RETRIES = int(os.environ.get('HUBSPOT_MAX_RETRIES', 5))
+    HUBSPOT_RATE_LIMIT_REQUESTS = int(os.environ.get('HUBSPOT_RATE_LIMIT_REQUESTS', 150))
+    HUBSPOT_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get('HUBSPOT_RATE_LIMIT_WINDOW_SECONDS', 10))
+    CHECKPOINT_INTERVAL_PAGES = int(os.environ.get('CHECKPOINT_INTERVAL_PAGES', 10))
+
     # Extraction service settings
     MAX_CONCURRENT_SCANS = int(os.environ.get('MAX_CONCURRENT_SCANS', 5))
     SCAN_TIMEOUT_HOURS = int(os.environ.get('SCAN_TIMEOUT_HOURS', 24))
@@ -105,7 +115,7 @@ class Config:
     HEALTH_CHECK_CACHE = True
     
     # API-specific settings
-    API_DOCS_PATH = '/docs'
+    API_DOCS_PATH = '/docs/'
     API_DOCS_ENABLED = True
     API_PREFIX = '/api'
     
@@ -145,6 +155,13 @@ class Config:
             'scan_timeout_hours': cls.SCAN_TIMEOUT_HOURS,
             'default_batch_size': cls.DEFAULT_BATCH_SIZE,
             
+            # HubSpot configuration
+            'hubspot_api_base_url': cls.HUBSPOT_API_BASE_URL,
+            'hubspot_api_timeout': cls.HUBSPOT_API_TIMEOUT,
+            'hubspot_deals_endpoint': cls.HUBSPOT_DEALS_ENDPOINT,
+            'hubspot_page_size': cls.HUBSPOT_PAGE_SIZE,
+            'checkpoint_interval_pages': cls.CHECKPOINT_INTERVAL_PAGES,
+
             # External API configuration
             'api_base_url': cls.API_BASE_URL,
             'api_timeout': cls.API_TIMEOUT,
@@ -299,7 +316,7 @@ class DevelopmentConfig(Config):
     
     # Development specific settings
     FLASK_ENV = 'development'
-    LOKI_ENABLED = os.environ.get('LOKI_ENABLED', 'true').lower() == 'true'
+    LOKI_ENABLED = os.environ.get('LOKI_ENABLED', 'false').lower() == 'true'
 
 
 class TestingConfig(Config):

@@ -1,5 +1,5 @@
 """
-Marshmallow schemas for HubSpot User Extraction API
+Marshmallow schemas for the HubSpot Deals Extraction API
 Input validation and serialization using Marshmallow
 """
 from marshmallow import Schema, fields, validate, ValidationError, post_load
@@ -78,6 +78,21 @@ class FiltersSchema(Schema):
         default=False
     )
     dateRange = fields.Nested(DateRangeSchema, allow_none=True)
+    pageSize = fields.Int(
+        validate=validate.Range(min=1, max=100),
+        load_default=100,
+        metadata={'description': 'Deals per HubSpot request (HubSpot maximum is 100)'}
+    )
+    checkpointInterval = fields.Int(
+        validate=validate.Range(min=1, max=1000),
+        allow_none=True,
+        metadata={'description': 'Save a checkpoint every N pages (default from CHECKPOINT_INTERVAL_PAGES)'}
+    )
+    pageDelaySeconds = fields.Int(
+        validate=validate.Range(min=0, max=10),
+        load_default=0,
+        metadata={'description': 'Testing aid: pause between pages so pause/resume can be shown on small data sets'}
+    )
 
 class ScanConfigSchema(Schema):
     """Scan configuration schema"""
@@ -98,12 +113,12 @@ class ScanConfigSchema(Schema):
         error_messages={'required': 'Organization ID is required'}
     )
     type = fields.List(
-        fields.Str(validate=validate.OneOf(['user'])),
+        fields.Str(validate=validate.OneOf(['deal', 'deals'])),
         required=True,
         validate=validate.Length(min=1),
         error_messages={
             'required': 'Type is required',
-            'validator_failed': 'Type must contain at least one value and only "user" is supported'
+            'validator_failed': 'Type must contain at least one value; supported values are "deal" and "deals"'
         }
     )
     auth = fields.Nested(

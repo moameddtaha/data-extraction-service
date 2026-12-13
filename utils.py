@@ -1,3 +1,4 @@
+import re
 import json
 import decimal
 import uuid
@@ -54,9 +55,10 @@ def deep_serialize(data):
         return make_json_serializable(data)
 
 
-def build_dataset_name(organization_id: str, prefix: str = "hubspot_users") -> str:
-    """Build a dataset name from organization ID"""
-    return f"{prefix}_{organization_id.replace('-', '_')}"
+def build_dataset_name(organization_id: str, prefix: str = "hubspot_deals") -> str:
+    """Build a per-tenant dataset (Postgres schema) name from the organization ID."""
+    safe_id = re.sub(r"[^a-zA-Z0-9_]", "_", str(organization_id)).lower()
+    return f"{prefix}_{safe_id}"
 
 
 def calculate_duration(start_time_str: str, end_time_str: str) -> Optional[float]:

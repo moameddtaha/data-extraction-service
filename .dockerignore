@@ -96,3 +96,5 @@ Jenkinsfile
 # Example and usage files
 usage_example.py
 examples/
+# Test results and local artifacts
+test-results/

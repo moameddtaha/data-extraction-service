@@ -3,13 +3,12 @@ FROM python:3.11-slim
 # Set working directory
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    gcc \
-    g++ \
-    libpq-dev \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# No apt packages are needed: psycopg2-binary and the other dependencies ship
+# prebuilt wheels, and the health check below uses Python instead of curl.
 
 # Copy requirements and install Python dependencies
 COPY requirements.txt .
@@ -21,15 +20,15 @@ COPY . .
 # Set Python path
 ENV PYTHONPATH=/app
 
-# Create .dlt directory for DLT configurations
-RUN mkdir -p .dlt
+# Create .dlt and logs directories
+RUN mkdir -p .dlt logs
 
 # Expose port for development
 EXPOSE 5200
 
 # Health check for development environment
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:5200/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:5200/health', timeout=5).status == 200 else 1)"
 
 # Run the application in development mode
 CMD ["python", "app.py"]

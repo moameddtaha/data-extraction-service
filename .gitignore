@@ -1,0 +1,25 @@
+# Secrets: never commit real credentials
+.env
+.env.*
+!.env.example
+*.token
+test-results/.token
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# Runtime data
+logs/
+.dlt/
+*.duckdb
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

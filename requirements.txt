@@ -13,7 +13,7 @@ marshmallow==3.20.1
 requests==2.31.0
 
 # Data processing and extraction
-dlt[postgres]
+dlt[postgres]==1.33.0
 
 # Database driver
 psycopg2-binary==2.9.9
@@ -26,4 +26,4 @@ python-dateutil==2.8.2
 asyncpg==0.29.0
 
 # Encryption support
-cryptography==41.0.8
+cryptography==44.0.3

@@ -1,0 +1,105 @@
+-- Database verification, 2026-12-13T23:36:23.115672+00:00
+-- Database: hubspot_deals_data_dev   Tenant schema: hubspot_deals_mock_tenant
+
+== Table structure ==
+                    Table "hubspot_deals_mock_tenant.hubspot_deals"
+          Column           |           Type           | Collation | Nullable | Default 
+---------------------------+--------------------------+-----------+----------+---------
+ id                        | character varying        |           | not null | 
+ dealname                  | character varying        |           |          | 
+ amount                    | numeric(18,2)            |           |          | 
+ dealstage                 | character varying        |           |          | 
+ pipeline                  | character varying        |           |          | 
+ closedate                 | timestamp with time zone |           |          | 
+ createdate                | timestamp with time zone |           |          | 
+ hs_lastmodifieddate       | timestamp with time zone |           |          | 
+ dealtype                  | character varying        |           |          | 
+ description               | character varying        |           |          | 
+ hubspot_owner_id          | character varying        |           |          | 
+ hs_priority               | character varying        |           |          | 
+ deal_currency_code        | character varying        |           |          | 
+ hs_deal_stage_probability | numeric(5,4)             |           |          | 
+ hs_forecast_amount        | numeric(18,2)            |           |          | 
+ amount_in_home_currency   | numeric(18,2)            |           |          | 
+ days_to_close             | bigint                   |           |          | 
+ num_associated_contacts   | bigint                   |           |          | 
+ hs_is_closed              | boolean                  |           |          | 
+ hs_is_closed_won          | boolean                  |           |          | 
+ archived                  | boolean                  |           |          | 
+ created_at                | timestamp with time zone |           |          | 
+ updated_at                | timestamp with time zone |           |          | 
+ archived_at               | timestamp with time zone |           |          | 
+ properties                | jsonb                    |           |          | 
+ _extracted_at             | timestamp with time zone |           | not null | 
+ _scan_id                  | character varying        |           | not null | 
+ _tenant_id                | character varying        |           | not null | 
+ _page_number              | bigint                   |           |          | 
+ _source_service           | character varying        |           |          | 
+ _dlt_load_id              | character varying        |           | not null | 
+ _dlt_id                   | character varying        |           | not null | 
+Indexes:
+    "hubspot_deals__dlt_id_key" UNIQUE CONSTRAINT, btree (_dlt_id)
+    "idx_hubspot_deals_closedate" btree (closedate)
+    "idx_hubspot_deals_createdate" btree (createdate)
+    "idx_hubspot_deals_id" UNIQUE, btree (id)
+    "idx_hubspot_deals_lastmodified" btree (hs_lastmodifieddate)
+    "idx_hubspot_deals_scan" btree (_scan_id)
+    "idx_hubspot_deals_tenant" btree (_tenant_id)
+    "idx_hubspot_deals_tenant_stage" btree (_tenant_id, dealstage)
+
+
+== Row count ==
+ deals 
+-------
+     5
+(1 row)
+
+
+== Deals ==
+  id  |           dealname           |  amount   |       dealstage       |       closedate        | pipeline | _tenant_id  |         _scan_id          |         _extracted_at         
+------+------------------------------+-----------+-----------------------+------------------------+----------+-------------+---------------------------+-------------------------------
+ 1001 | Qualified - Acme Corp        |   5000.00 | qualifiedtobuy        | 2026-01-15 00:00:00+00 | default  | mock-tenant | deals-test-20261213233620 | 2026-12-13 23:36:21.117203+00
+ 1002 | Presentation - Globex        |  25000.00 | presentationscheduled | 2026-02-15 00:00:00+00 | default  | mock-tenant | deals-test-20261213233620 | 2026-12-13 23:36:21.117203+00
+ 1003 | Closed Won - Initech         |  50000.00 | closedwon             | 2025-11-30 00:00:00+00 | default  | mock-tenant | deals-test-20261213233620 | 2026-12-13 23:36:21.117203+00
+ 1004 | Closed Lost - Umbrella       |  75000.00 | closedlost            | 2025-12-01 00:00:00+00 | default  | mock-tenant | deals-test-20261213233620 | 2026-12-13 23:36:21.117203+00
+ 1005 | Qualified - Stark Industries | 100000.00 | qualifiedtobuy        | 2026-03-31 00:00:00+00 | default  | mock-tenant | deals-test-20261213233620 | 2026-12-13 23:36:21.117203+00
+(5 rows)
+
+
+== Totals by stage ==
+       dealstage       | deals | total_amount 
+-----------------------+-------+--------------
+ closedlost            |     1 |     75000.00
+ closedwon             |     1 |     50000.00
+ presentationscheduled |     1 |     25000.00
+ qualifiedtobuy        |     2 |    105000.00
+(4 rows)
+
+
+== Indexes ==
+           indexname            |                                                          indexdef                                                          
+--------------------------------+----------------------------------------------------------------------------------------------------------------------------
+ hubspot_deals__dlt_id_key      | CREATE UNIQUE INDEX hubspot_deals__dlt_id_key ON hubspot_deals_mock_tenant.hubspot_deals USING btree (_dlt_id)
+ idx_hubspot_deals_closedate    | CREATE INDEX idx_hubspot_deals_closedate ON hubspot_deals_mock_tenant.hubspot_deals USING btree (closedate)
+ idx_hubspot_deals_createdate   | CREATE INDEX idx_hubspot_deals_createdate ON hubspot_deals_mock_tenant.hubspot_deals USING btree (createdate)
+ idx_hubspot_deals_id           | CREATE UNIQUE INDEX idx_hubspot_deals_id ON hubspot_deals_mock_tenant.hubspot_deals USING btree (id)
+ idx_hubspot_deals_lastmodified | CREATE INDEX idx_hubspot_deals_lastmodified ON hubspot_deals_mock_tenant.hubspot_deals USING btree (hs_lastmodifieddate)
+ idx_hubspot_deals_scan         | CREATE INDEX idx_hubspot_deals_scan ON hubspot_deals_mock_tenant.hubspot_deals USING btree (_scan_id)
+ idx_hubspot_deals_tenant       | CREATE INDEX idx_hubspot_deals_tenant ON hubspot_deals_mock_tenant.hubspot_deals USING btree (_tenant_id)
+ idx_hubspot_deals_tenant_stage | CREATE INDEX idx_hubspot_deals_tenant_stage ON hubspot_deals_mock_tenant.hubspot_deals USING btree (_tenant_id, dealstage)
+(8 rows)
+
+
+== Job record ==
+            id             | organizationId |  status   | recordsExtracted |           startTime           |            endTime            
+---------------------------+----------------+-----------+------------------+-------------------------------+-------------------------------
+ deals-test-20261213233620 | mock-tenant    | completed |                5 | 2026-12-13 23:36:21.019864+00 | 2026-12-13 23:36:21.360387+00
+(1 row)
+
+
+== Checkpoints ==
+        phase        | recordsProcessed | cursor | pageNumber |           createdAt           
+---------------------+------------------+--------+------------+-------------------------------
+ main_data_completed |                5 |        |          1 | 2026-12-13 23:36:21.123701+00
+(1 row)
+

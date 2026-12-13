@@ -1,0 +1,160 @@
+{
+  "scan_id": "deals-test-20261213233620-resume",
+  "pause_request": {
+    "http_status": 200,
+    "body": {
+      "success": true,
+      "scanId": "deals-test-20261213233620-resume",
+      "message": "Job deals-test-20261213233620-resume has been paused successfully",
+      "data": {
+        "scanId": "deals-test-20261213233620-resume",
+        "previousStatus": "running",
+        "currentStatus": "paused",
+        "pausedAt": "2026-12-13T23:36:29.362279+00:00",
+        "progress": {
+          "recordsProcessed": 2,
+          "currentPage": 2,
+          "phase": "main_data",
+          "progressPercentage": null
+        }
+      }
+    }
+  },
+  "status_after_pause": {
+    "success": true,
+    "data": {
+      "scanId": "deals-test-20261213233620-resume",
+      "organizationId": "mock-tenant",
+      "type": "deals",
+      "status": "paused",
+      "startTime": "2026-12-13T23:36:24.355145+00:00",
+      "endTime": null,
+      "lastHeartbeat": "2026-12-13T23:36:30.470448+00:00",
+      "recordsExtracted": 0,
+      "errorMessage": null,
+      "config": {
+        "auth": "[redacted]",
+        "filters": {
+          "includeArchived": false,
+          "pageSize": 1,
+          "checkpointInterval": 1,
+          "pageDelaySeconds": 3
+        },
+        "type": [
+          "deals"
+        ]
+      },
+      "metadata": {
+        "paused_at": "2026-12-13T23:36:29.362279+00:00",
+        "paused_from_status": "running",
+        "pause_reason": "user_requested"
+      },
+      "checkpointInfo": {
+        "latestCheckpoint": {
+          "id": 13,
+          "job_id": "deals-test-20261213233620-resume",
+          "createdAt": "2026-12-13T23:36:30.468412+00:00",
+          "phase": "main_data_paused",
+          "recordsProcessed": 2,
+          "totalEstimated": null,
+          "cursor": "2",
+          "pageNumber": 2,
+          "batchSize": 1,
+          "lastProcessedId": null,
+          "lastProcessedTimestamp": null,
+          "checkpoint_data": {
+            "service": "hubspot_deals",
+            "pause_reason": "user_requested",
+            "paused_at": "2026-12-13T23:36:30.467533+00:00"
+          },
+          "progress_percentage": null
+        },
+        "progress": null,
+        "lastCheckpointAt": "2026-12-13T23:36:30.468412+00:00"
+      }
+    }
+  },
+  "resume_request": {
+    "http_status": 202,
+    "body": {
+      "success": true,
+      "scanId": "deals-test-20261213233620-resume",
+      "message": "Job deals-test-20261213233620-resume is resuming from checkpoint",
+      "data": {
+        "scanId": "deals-test-20261213233620-resume",
+        "previousStatus": "paused",
+        "currentStatus": "resuming",
+        "resumedAt": "2026-12-13T23:36:33.530125+00:00",
+        "resumePoint": {
+          "page": 2,
+          "recordsProcessed": 2,
+          "phase": "main_data_paused",
+          "cursor": "2"
+        }
+      }
+    }
+  },
+  "final_status": {
+    "success": true,
+    "data": {
+      "scanId": "deals-test-20261213233620-resume",
+      "organizationId": "mock-tenant",
+      "type": "deals",
+      "status": "completed",
+      "startTime": "2026-12-13T23:36:24.355145+00:00",
+      "endTime": "2026-12-13T23:36:39.778345+00:00",
+      "lastHeartbeat": "2026-12-13T23:36:39.645635+00:00",
+      "recordsExtracted": 5,
+      "errorMessage": null,
+      "config": {
+        "auth": "[redacted]",
+        "filters": {
+          "includeArchived": false,
+          "pageSize": 1,
+          "checkpointInterval": 1,
+          "pageDelaySeconds": 3
+        },
+        "type": [
+          "deals"
+        ]
+      },
+      "metadata": {
+        "pipeline_name": "hubspot_deals_extraction",
+        "destination": "postgres",
+        "dataset_name": "hubspot_deals_mock_tenant",
+        "source_type": "hubspot_deals",
+        "extraction_summary": {
+          "total_records": 5
+        },
+        "completed_at": "2026-12-13T23:36:39.774851+00:00",
+        "table_record_counts": {
+          "hubspot_deals": 5
+        }
+      },
+      "duration": 15.4232,
+      "checkpointInfo": {
+        "latestCheckpoint": {
+          "id": 16,
+          "job_id": "deals-test-20261213233620-resume",
+          "createdAt": "2026-12-13T23:36:39.643059+00:00",
+          "phase": "main_data_completed",
+          "recordsProcessed": 5,
+          "totalEstimated": null,
+          "cursor": null,
+          "pageNumber": 5,
+          "batchSize": 1,
+          "lastProcessedId": null,
+          "lastProcessedTimestamp": null,
+          "checkpoint_data": {
+            "service": "hubspot_deals",
+            "completion_status": "success",
+            "total_pages": 5
+          },
+          "progress_percentage": null
+        },
+        "progress": null,
+        "lastCheckpointAt": "2026-12-13T23:36:39.643059+00:00"
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+Scan deals-test-20261213233620-resume: paused, then resumed from its latest checkpoint.
+
+Rows loaded when paused:
+ count 
+-------
+     2
+(1 row)
+
+
+Checkpoints:
+        phase        | recordsProcessed | cursor | pageNumber |           createdAt           
+---------------------+------------------+--------+------------+-------------------------------
+ main_data           |                1 | 1      |          1 | 2026-12-13 23:36:24.44514+00
+ main_data           |                2 | 2      |          2 | 2026-12-13 23:36:27.458886+00
+ main_data_paused    |                2 | 2      |          2 | 2026-12-13 23:36:30.468412+00
+ main_data           |                3 | 3      |          3 | 2026-12-13 23:36:33.615307+00
+ main_data           |                4 | 4      |          4 | 2026-12-13 23:36:36.628967+00
+ main_data_completed |                5 |        |          5 | 2026-12-13 23:36:39.643059+00
+(6 rows)
+
+
+Rows after resume:
+ rows | distinct_ids 
+------+--------------
+    5 |            5
+(1 row)
+

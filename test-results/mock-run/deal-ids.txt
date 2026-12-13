@@ -1,0 +1,6 @@
+deal_id	dealname	amount	dealstage	closedate
+1001	Qualified - Acme Corp	5000.0	qualifiedtobuy	2026-01-15T00:00:00+00:00
+1002	Presentation - Globex	25000.0	presentationscheduled	2026-02-15T00:00:00+00:00
+1003	Closed Won - Initech	50000.0	closedwon	2025-11-30T00:00:00+00:00
+1004	Closed Lost - Umbrella	75000.0	closedlost	2025-12-01T00:00:00+00:00
+1005	Qualified - Stark Industries	100000.0	qualifiedtobuy	2026-03-31T00:00:00+00:00

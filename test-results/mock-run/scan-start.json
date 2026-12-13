@@ -1,0 +1,10 @@
+{
+  "http_status": 202,
+  "body": {
+    "success": true,
+    "scanId": "deals-test-20261213233620",
+    "status": "pending",
+    "message": "Scan initialization accepted and is now processing in the background.",
+    "statusUrl": "/api/scan/deals-test-20261213233620/status"
+  }
+}

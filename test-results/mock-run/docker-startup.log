@@ -1,0 +1,61 @@
+#1 [internal] load local bake definitions
+#1 reading from stdin 656B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile.dev
+#2 transferring dockerfile: 989B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/python:3.11-slim
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 952B done
+#4 DONE 0.0s
+
+#5 [1/6] FROM docker.io/library/python:3.11-slim@sha256:e17c0691bac90f8b5a160730e83999aed1a94e8cebb3a5d5c1cf74ebe60c9f36
+#5 resolve docker.io/library/python:3.11-slim@sha256:e17c0691bac90f8b5a160730e83999aed1a94e8cebb3a5d5c1cf74ebe60c9f36 done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 70.66kB done
+#6 DONE 0.0s
+
+#7 [3/6] COPY requirements.txt .
+#7 CACHED
+
+#8 [2/6] WORKDIR /app
+#8 CACHED
+
+#9 [4/6] RUN pip install --no-cache-dir -r requirements.txt
+#9 CACHED
+
+#10 [5/6] COPY . .
+#10 DONE 0.0s
+
+#11 [6/6] RUN mkdir -p .dlt logs
+#11 DONE 0.1s
+
+#12 exporting to image
+#12 exporting layers 0.0s done
+#12 preparing layers for inline cache 0.1s done
+#12 exporting manifest sha256:d781d4e5616ec0c21a1eb08ec0784ec49af09196273be1abbbd3cd8a1a98a47a done
+#12 exporting config sha256:d9724e20f2bfa0752c4c3286653676953be03b0ccff271a6f5660f69c2b1d7fd
+#12 exporting config sha256:d9724e20f2bfa0752c4c3286653676953be03b0ccff271a6f5660f69c2b1d7fd done
+#12 exporting attestation manifest sha256:5f4ddd99c58cb973b2c024ebd258b07b18671dcfa6c1e35e3661967d56110d0b done
+#12 exporting manifest list sha256:815ee44ee94eaabd43018de17171e43fb6a6b0512f598c4366908f8bb1ca7709 done
+#12 naming to docker.io/library/hubspot-deals-etl-hubspot_deals_service_dev:latest done
+#12 unpacking to docker.io/library/hubspot-deals-etl-hubspot_deals_service_dev:latest 0.0s done
+#12 DONE 0.1s
+
+#13 resolving provenance for metadata file
+#13 DONE 0.0s
+ Image hubspot-deals-etl-hubspot_deals_service_dev Building 
+ Image hubspot-deals-etl-hubspot_deals_service_dev Built 
+ Container hubspot_deals_postgres_dev Running 
+ Container hubspot_deals_service_dev Recreate 
+ Container hubspot_deals_service_dev Recreated 
+ Container hubspot_deals_postgres_dev Waiting 
+ Container hubspot_deals_postgres_dev Healthy 
+ Container hubspot_deals_service_dev Starting 
+ Container hubspot_deals_service_dev Started 

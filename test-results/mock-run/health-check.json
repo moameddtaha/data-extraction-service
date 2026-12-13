@@ -1,0 +1,54 @@
+{
+  "checked_at": "2026-12-13T23:36:20.896960+00:00",
+  "GET /health": {
+    "database": "connected",
+    "service": "hubspot_deals_pipeline_dev",
+    "source_type": "hubspot_deals",
+    "status": "healthy",
+    "timestamp": "2026-12-13T23:36:18.668950+00:00",
+    "version": "1.0.0"
+  },
+  "GET /api/health": {
+    "http_status": 200,
+    "body": {
+      "status": "healthy",
+      "timestamp": "2026-12-13T23:36:20.865758",
+      "service": "hubspot_deals_pipeline_dev",
+      "pipeline": {
+        "pipeline_name": "hubspot_deals_extraction",
+        "destination_type": "postgres",
+        "source_type": "hubspot_deals",
+        "database_health": {
+          "healthy": true,
+          "timestamp": 1797204980.8641613,
+          "database": "hubspot_deals_data_dev",
+          "host": "postgres_dev"
+        },
+        "supports_checkpoints": true
+      }
+    }
+  },
+  "GET /docs/": {
+    "http_status": 200
+  },
+  "GET /api/swagger.json": {
+    "http_status": 200,
+    "paths": [
+      "/health",
+      "/maintenance/cleanup",
+      "/maintenance/detect-crashed",
+      "/pipeline/info",
+      "/results/{scan_id}/result",
+      "/results/{scan_id}/tables",
+      "/scan/list",
+      "/scan/start",
+      "/scan/statistics",
+      "/scan/{scan_id}/cancel",
+      "/scan/{scan_id}/pause",
+      "/scan/{scan_id}/remove",
+      "/scan/{scan_id}/resume",
+      "/scan/{scan_id}/status",
+      "/stats"
+    ]
+  }
+}

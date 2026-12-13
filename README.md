@@ -22,7 +22,7 @@ curl http://localhost:5200/health
 
 Swagger UI: **http://localhost:5200/docs/**
 
-Start a scan (the token comes from your HubSpot private app, see [docs/hubspot-setup-checklist.md](docs/hubspot-setup-checklist.md)):
+Start a scan. The token is a HubSpot **service key** or private app token with the `crm.objects.deals.read` scope, see [docs/hubspot-setup-checklist.md](docs/hubspot-setup-checklist.md):
 
 ```bash
 curl -X POST http://localhost:5200/api/scan/start \
@@ -44,11 +44,13 @@ docker-compose exec postgres_dev psql -U postgres -d hubspot_deals_data_dev \
 ## Run the full test (produces `test-results/`)
 
 ```bash
-export HUBSPOT_ACCESS_TOKEN=pat-...        # PowerShell: $env:HUBSPOT_ACCESS_TOKEN="pat-..."
+cp .env.example .env     # then put your key after HUBSPOT_ACCESS_TOKEN= in .env (git-ignored)
 python scripts/run_extraction_test.py
 ```
 
-It builds and starts the stack, checks `/health` and `/docs/`, runs a scan, verifies the 5 deals via the API and directly in Postgres, runs a pause/resume checkpoint test, and saves everything to `test-results/` with a `SUMMARY.md`. The token is only passed in the scan request; it is never written to disk or logs.
+You can also `export HUBSPOT_ACCESS_TOKEN=pat-...` or paste the key when the script asks.
+
+It builds and starts the stack, checks `/health` and `/docs/`, runs a scan, verifies the 5 deals via the API and directly in Postgres, runs a pause/resume checkpoint test, and saves everything to `test-results/` with a `SUMMARY.md`. The token is only passed in the scan request; it is never written to the results or logs, and the containers never receive it from the environment.
 
 No HubSpot account yet? `python scripts/run_extraction_test.py --mock` runs the same test against a bundled mock of the deals endpoint ([`tests/mock_hubspot_server.py`](tests/mock_hubspot_server.py)) and writes to `test-results/mock-run/`.
 
@@ -123,9 +125,13 @@ Ports: dev 5200, stage 5201 (`--profile stage`), prod 5202 (`--profile prod`).
 
 ## Security
 
-- The HubSpot token is never stored in env files or version control. It is sent per scan, encrypted in the `jobs` table, shown as `[redacted]` in responses and never logged.
+- The HubSpot token is never in version control. The service never reads it from the environment; only the test script can read it from your git-ignored `.env`. It is sent per scan, encrypted in the `jobs` table, shown as `[redacted]` in responses and never logged.
 - `.env` is git-ignored; only `.env.example` is committed.
 - `tableName` on the results endpoint is validated before it reaches SQL.
+
+## Private apps vs service keys
+
+The assignment asks for a HubSpot private app. New HubSpot developer accounts no longer offer private ("legacy") apps and point to **service keys** instead. A service key is created with the same scope (`crm.objects.deals.read`) and used the same way (`Authorization: Bearer ...`), so no code change is needed; the real test run used a service key named "DLT Deals Extractor". Private app tokens from older accounts work unchanged.
 
 ## Changes made to the generated template
 

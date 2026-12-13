@@ -2,9 +2,12 @@
 """
 End-to-end test for the HubSpot deals ETL service. Produces the files in test-results/.
 
-Real run (uses your HubSpot private app token; the token is never written to disk):
-    export HUBSPOT_ACCESS_TOKEN=pat-...            # macOS / Linux / Git Bash
-    $env:HUBSPOT_ACCESS_TOKEN="pat-..."            # Windows PowerShell
+Real run (uses your HubSpot service key or private app token; the script never writes it
+to test-results or logs). Give the token in ONE of these ways:
+    - put HUBSPOT_ACCESS_TOKEN=pat-... in .env (git-ignored), or
+    - export HUBSPOT_ACCESS_TOKEN=pat-...          # macOS / Linux / Git Bash
+      $env:HUBSPOT_ACCESS_TOKEN="pat-..."          # Windows PowerShell
+    - or just run the script and paste it when asked (input hidden)
     python scripts/run_extraction_test.py
 
 Dry run against the bundled mock HubSpot (no account needed):
@@ -131,6 +134,20 @@ def scan_request(scan_id: str, org_id: str, token: str, filters=None) -> dict:
 # --------------------------------------------------------------------------- #
 # main
 # --------------------------------------------------------------------------- #
+def token_from_dotenv() -> str:
+    """Read HUBSPOT_ACCESS_TOKEN from the project's .env file, if present."""
+    dotenv = ROOT / ".env"
+    if not dotenv.is_file():
+        return ""
+    for line in dotenv.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        if line.startswith("HUBSPOT_ACCESS_TOKEN="):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
 def main() -> int:
     global TOKEN
     parser = argparse.ArgumentParser(description=__doc__,
@@ -154,9 +171,9 @@ def main() -> int:
     if args.mock:
         TOKEN = "mock-token-for-local-dry-run"
     else:
-        TOKEN = os.environ.get("HUBSPOT_ACCESS_TOKEN", "").strip()
+        TOKEN = os.environ.get("HUBSPOT_ACCESS_TOKEN", "").strip() or token_from_dotenv()
         if not TOKEN:
-            TOKEN = getpass.getpass("HubSpot private app access token (input hidden): ").strip()
+            TOKEN = getpass.getpass("HubSpot service key / access token (input hidden): ").strip()
         if not TOKEN:
             sys.exit("No token given. Set HUBSPOT_ACCESS_TOKEN or type it when asked.")
 

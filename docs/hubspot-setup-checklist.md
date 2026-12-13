@@ -1,53 +1,67 @@
 # HubSpot setup checklist
 
-These are the steps that need a HubSpot login. Nothing here is automated, and the access token must never be committed.
+These are the steps that need a HubSpot login. The access key must never be committed.
 
-## 1. Developer account and test account
+> **Private apps vs service keys.** The assignment asks for a private app. HubSpot developer accounts created since late 2026 no longer offer private ("legacy") apps: the Legacy Apps page says they have been replaced by **service keys** and project-based apps. A service key is created with the same scope and is sent the same way (`Authorization: Bearer pat-...`), so the service works with either. This repo was tested with a service key.
 
-- [ ] Create a free developer account at https://developers.hubspot.com (Sign up / Create a developer account).
-- [ ] In the developer portal, open **Test accounts** and create a test account (CRM test portal). Open that test account for the next steps.
+## 1. Developer account
 
-## 2. Private app and token
+- [ ] Create a free developer account at https://developers.hubspot.com → **Create developer account**.
+  New developer accounts include their own CRM, so the deals can live in this account. A separate test account (**Development → Testing**) works too but isn't required.
 
-- [ ] In the test account: **Settings** (gear icon) → **Integrations** → **Private Apps** → **Create a private app**.
-- [ ] Basic info: name **DLT Deals Extractor**, description "Extracts deals for the DLT integration test".
-- [ ] **Scopes** tab: tick **`crm.objects.deals.read`** (under CRM). Nothing else is needed.
-- [ ] **Create app**, confirm, then **Show token** and copy it. It starts with `pat-`.
-- [ ] Keep it in a password manager or your shell only. Do not put it in `.env`, code, screenshots or commits.
+## 2. Access key
+
+Service key (new accounts):
+
+- [ ] **Development → Keys → Service Keys → Create service key**.
+- [ ] Name: **DLT Deals Extractor**.
+- [ ] **Add new scope** → `crm.objects.deals.read` → **Update** → **Create**.
+- [ ] Copy the key (starts with `pat-`). Copy it on your own computer: a copy made in a remote or shared browser does not reach your clipboard. You can always reopen the key's page under **Service Keys** to copy it again.
+
+Private app (older accounts that still have it): **Settings → Integrations → Private Apps → Create a private app**, name **DLT Deals Extractor**, scope `crm.objects.deals.read`, create, **Show token**, copy.
 
 ## 3. Five test deals
 
-**CRM** → **Deals** → **Create deal**, five times. Pipeline: *Sales Pipeline*.
+**CRM → Deals → Add deals**, five times. Pipeline: *Sales Pipeline*.
 
 | # | Deal name | Stage | Amount | Close date |
 |---|---|---|---|---|
 | 1 | Acme Corp - Starter Plan | Qualified to Buy | 5,000 | any future date |
 | 2 | Globex - Growth Plan | Presentation Scheduled | 25,000 | any future date |
-| 3 | Initech - Enterprise Licence | Closed Won | 50,000 | a past or today's date |
-| 4 | Umbrella - Annual Renewal | Closed Lost | 75,000 | a past or today's date |
+| 3 | Initech - Enterprise Licence | Closed Won | 50,000 | today or earlier |
+| 4 | Umbrella - Annual Renewal | Closed Lost | 75,000 | today or earlier |
 | 5 | Stark Industries - Platform Deal | Qualified to Buy | 100,000 | any future date |
 
-- [ ] Add a short description to each (optional, it is extracted too).
-- [ ] Check the Deals list shows 5 deals.
+- [ ] The Deals list shows 5 deals.
 
-## 4. Run the extraction and collect the results
+## 4. Run the extraction on your computer
+
+Needs Git, Docker Desktop (running) and Python 3.9+.
 
 ```bash
-git pull
-export HUBSPOT_ACCESS_TOKEN=pat-...           # PowerShell: $env:HUBSPOT_ACCESS_TOKEN="pat-..."
-python scripts/run_extraction_test.py         # Docker Desktop must be running
+git clone https://github.com/moameddtaha/data-extraction-service.git   # or: git pull
+cd data-extraction-service
+cp .env.example .env              # Windows: copy .env.example .env
 ```
 
+- [ ] Open `.env` and paste the key after `HUBSPOT_ACCESS_TOKEN=` (no quotes, no spaces). `.env` is git-ignored.
+- [ ] Run:
+
+```bash
+python scripts/run_extraction_test.py
+```
+
+(Instead of `.env` you can `export HUBSPOT_ACCESS_TOKEN=pat-...`, or leave it unset and paste the key when the script asks.)
+
 - [ ] `test-results/SUMMARY.md` shows every check as PASS and **5 deals extracted**.
-- [ ] Look through `test-results/` once: the token must not appear anywhere (the script redacts it, but check).
-  `grep -r "pat-" test-results/` should print nothing.
-- [ ] Optional: open http://localhost:5200/docs/ and take a screenshot of Swagger into `test-results/`.
-- [ ] Commit and push the results:
+- [ ] Check the key appears nowhere in the results: `git grep -n "pat-" -- test-results` after `git add`, or `grep -r "pat-" test-results/` before. Both should print nothing.
+- [ ] `git status` must **not** list `.env`.
+- [ ] Commit and push:
 
 ```bash
 git add test-results
-git commit -m "Add test results from the HubSpot test account"
+git commit -m "Add test results from the HubSpot account"
 git push
 ```
 
-- [ ] `unset HUBSPOT_ACCESS_TOKEN` when done. You can revoke or rotate the token in the private app's settings after the review.
+- [ ] After the review you can delete or rotate the key under **Service Keys**.

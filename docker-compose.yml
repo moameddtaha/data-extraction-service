@@ -335,9 +335,10 @@ services:
     container_name: hubspot_deals_redis
     profiles: ["dev"]
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass redis123
+    # Password comes from REDIS_PASSWORD in .env (see .env.example); nothing is hard-coded.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
     environment:
-      - REDIS_PASSWORD=redis123
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
     ports:
       - "6379:6379"
     volumes:
@@ -382,7 +383,7 @@ services:
     profiles: ["dev"]
     restart: unless-stopped
     environment:
-      - REDIS_HOSTS=local:hubspot_deals_redis:6379:0:redis123
+      - REDIS_HOSTS=local:hubspot_deals_redis:6379:0:${REDIS_PASSWORD:-}
       - HTTP_USER=admin
       - HTTP_PASSWORD=admin123
     ports:

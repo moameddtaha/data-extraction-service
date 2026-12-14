@@ -17,3 +17,6 @@ Files each run writes:
 - `service-logs.txt`: service container logs.
 
 No access token is written to any of these files.
+
+The five test deals created in HubSpot, with their IDs, are listed in
+[hubspot-test-deals.md](hubspot-test-deals.md).

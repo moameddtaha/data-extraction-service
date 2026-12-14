@@ -65,3 +65,12 @@ git push
 ```
 
 - [ ] After the review you can delete or rotate the key under **Service Keys**.
+
+## 5. Or run it on GitHub Actions (nothing on your computer)
+
+- [ ] On GitHub, open the repo's **Settings > Secrets and variables > Actions** and add a
+      **New repository secret** named `HUBSPOT_ACCESS_TOKEN` whose value is your service key.
+- [ ] Open the **Actions** tab, pick **HubSpot extraction test**, press **Run workflow**
+      (leave "mock" unticked) and confirm.
+- [ ] When the run finishes, its summary shows the checks, and `test-results/` on `main`
+      holds the new files, committed by github-actions.

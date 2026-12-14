@@ -1,0 +1,107 @@
+# Runs the end-to-end extraction test on GitHub's servers, so nothing has to run locally.
+#
+# Real run: needs the repository secret HUBSPOT_ACCESS_TOKEN (your HubSpot service key).
+#   Settings -> Secrets and variables -> Actions -> New repository secret.
+# The key is only passed to the test script through an environment variable. GitHub masks it
+# in the logs, the script redacts it from every file it writes, and the job refuses to commit
+# if it still finds the key anywhere in test-results/.
+#
+# Mock run: tick "mock" to test the pipeline against the bundled fake HubSpot (no key needed).
+name: HubSpot extraction test
+
+on:
+  workflow_dispatch:
+    inputs:
+      mock:
+        description: "Use the bundled mock HubSpot instead of the real API (no key needed)"
+        type: boolean
+        default: false
+      commit_results:
+        description: "Commit the test-results files back to the branch"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hubspot-extraction-test
+  cancel-in-progress: false
+
+jobs:
+  extraction-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Check that the HubSpot key secret is set
+        if: ${{ !inputs.mock }}
+        env:
+          HUBSPOT_ACCESS_TOKEN: ${{ secrets.HUBSPOT_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$HUBSPOT_ACCESS_TOKEN" ]; then
+            echo "::error::Repository secret HUBSPOT_ACCESS_TOKEN is missing. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "Secret is set."
+
+      - name: Run the extraction test
+        id: test
+        env:
+          HUBSPOT_ACCESS_TOKEN: ${{ !inputs.mock && secrets.HUBSPOT_ACCESS_TOKEN || '' }}
+          MOCK: ${{ inputs.mock }}
+        run: |
+          set +e
+          if [ "$MOCK" = "true" ]; then
+            python3 scripts/run_extraction_test.py --mock
+          else
+            python3 scripts/run_extraction_test.py
+          fi
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Show the summary
+        if: always()
+        env:
+          MOCK: ${{ inputs.mock }}
+        run: |
+          dir=test-results
+          [ "$MOCK" = "true" ] && dir=test-results/mock-run
+          if [ -f "$dir/SUMMARY.md" ]; then
+            cat "$dir/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY"
+            cat "$dir/SUMMARY.md"
+          fi
+
+      - name: Make sure the key is not in any result file
+        if: always()
+        env:
+          HUBSPOT_ACCESS_TOKEN: ${{ !inputs.mock && secrets.HUBSPOT_ACCESS_TOKEN || '' }}
+        run: |
+          if [ -n "$HUBSPOT_ACCESS_TOKEN" ] && grep -rqF -- "$HUBSPOT_ACCESS_TOKEN" test-results/; then
+            echo "::error::The key was found in test-results. Nothing will be committed."
+            exit 1
+          fi
+          echo "No key found in test-results."
+
+      - name: Commit test results
+        if: ${{ inputs.commit_results }}
+        env:
+          MOCK: ${{ inputs.mock }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add test-results
+          if git diff --cached --quiet; then
+            echo "No changes in test-results to commit."
+            exit 0
+          fi
+          if [ "$MOCK" = "true" ]; then msg="Update mock test results"; else msg="Add real HubSpot extraction test results"; fi
+          git commit -m "$msg [skip ci]"
+          git push
+
+      - name: Fail if any check failed
+        if: ${{ steps.test.outputs.exit_code != '0' }}
+        run: |
+          echo "::error::The extraction test reported failures. See SUMMARY.md."
+          exit 1

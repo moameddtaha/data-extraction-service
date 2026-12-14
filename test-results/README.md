@@ -3,7 +3,7 @@
 | Folder | What it is |
 |---|---|
 | `mock-run/` | A full dry run of `scripts/run_extraction_test.py --mock` against the bundled mock of the HubSpot deals endpoint (`tests/mock_hubspot_server.py`, 5 deals with the assignment's stages and amounts). It proves the Docker stack, API, pagination, rate-limit retry, Postgres load and checkpoint resume work. |
-| *(this folder, top level)* | Results from a run against a real HubSpot test account: `python scripts/run_extraction_test.py` with `HUBSPOT_ACCESS_TOKEN` set. See [docs/hubspot-setup-checklist.md](../docs/hubspot-setup-checklist.md). |
+| *(this folder, top level)* | Results from a run against a real HubSpot test account: `python scripts/run_extraction_test.py` with `HUBSPOT_ACCESS_TOKEN` set, locally or through the **HubSpot extraction test** GitHub Actions workflow. See [docs/hubspot-setup-checklist.md](../docs/hubspot-setup-checklist.md). |
 
 Files each run writes:
 

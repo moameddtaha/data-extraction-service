@@ -60,6 +60,13 @@ Unit tests (no network, no database):
 docker-compose exec hubspot_deals_service_dev sh -c "pip install -q pytest && python -m pytest -q tests"
 ```
 
+Prefer not to run anything locally? The **HubSpot extraction test** workflow
+([`.github/workflows/hubspot-extraction-test.yml`](.github/workflows/hubspot-extraction-test.yml))
+runs the same script on GitHub's servers. Add your service key as the repository secret
+`HUBSPOT_ACCESS_TOKEN` (Settings > Secrets and variables > Actions), then start the workflow
+from the Actions tab with "Run workflow". It commits `test-results/` back to the branch and
+refuses to commit if the key appears in any result file.
+
 ## How it works
 
 ```

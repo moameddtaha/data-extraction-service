@@ -20,7 +20,7 @@ Presentation Scheduled, 1 Closed Won, 1 Closed Lost).
 - `SUMMARY.md` reports 5 records extracted.
 - Every ID above appears in the extracted `deals` table.
 - `dealname`, `dealstage`, `amount` and `closedate` match this table.
-- No log or result file contains the service key (`grep -r "pat-" test-results/` finds nothing).
+- No log or result file contains the service key (search the files for the start of your key; it should find nothing).
 
 The HubSpot UI form has no description field, so the deals carry no
 description. Close times may differ by a few minutes from midnight UTC because
